@@ -88,7 +88,7 @@ function withoutWeights(m) {
 }
 
 // src/files.ts
-var hubFile = (repo, revision, path) => `https://huggingface.co/${repo}/resolve/${revision}/${path}`;
+var hubFile = (repo, revision, path) => new URL(`../../../models/${repo}/${path}`, import.meta.url).href; // lokal gespiegelt (Voice-App)
 var MODEL_CACHE = "phonon-webgpu";
 var FORTY_REPO = "blixt/phonon-40m-webgpu";
 var FORTY_REVISION = "dde41aa27ed6bed7c874621d8b17e77dfece21bf";

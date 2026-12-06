@@ -66,29 +66,49 @@ function showBot(text) {
   ui.bot.textContent = text;
 }
 function renderMeta() {
-  const voice = cfg.tts === "phonon" ? `Phonon · ${cfg.voice}` : "Browser-Stimme";
+  const voice = cfg.tts === "phonon" ? `Phonon · ${cfg.voice}${voiceBackend ? ` (${voiceBackend})` : ""}` : "Browser-Stimme";
   ui.meta.textContent = `${cfg.model || "kein Modell"} · ${voice}`;
 }
 
 // ---------- Audio ----------
-let audioCtx;
+// Abspielen über ein <audio>-Element: läuft auf dem iPhone auch bei Stumm-Schalter
+// und wird nicht von der Spracherkennung blockiert. Muss einmal per Tippen freigeschaltet werden.
+const player = new Audio();
+let audioUnlocked = false;
 function unlockAudio() {
-  audioCtx ??= new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === "suspended") audioCtx.resume();
+  if (!audioUnlocked) {
+    player.src = wavUrl(new Float32Array(2400), 24000);
+    player.play().then(() => { audioUnlocked = true; }).catch(() => {});
+  }
   // iOS: Browser-Sprachausgabe muss einmal direkt aus einem Tippen starten
   if (cfg.tts === "browser" && "speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+}
+function wavUrl(samples, rate) {
+  const buf = new ArrayBuffer(44 + samples.length * 2);
+  const v = new DataView(buf);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, "RIFF"); v.setUint32(4, 36 + samples.length * 2, true); str(8, "WAVE"); str(12, "fmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, "data"); v.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, samples[i])) * 0x7fff, true);
+  return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
 }
 
 // Phonon: deutsches 40M-Modell, läuft per WebGPU (sonst CPU) komplett im Browser.
 let phononPromise;
+let voiceBackend = "";
 function getPhonon() {
   phononPromise ??= (async () => {
     const { Phonon } = await import("./vendor/phonon/phonon.js");
     const tts = await Phonon.load({
       model: "phonon-40m-de",
+      backend: new URLSearchParams(location.search).get("tts") === "cpu" ? "cpu" : "auto", // ?tts=cpu zum Testen
       progress: (p) => { if (p < 100) setStatus(`Stimme wird geladen … ${Math.round(p)} %`); },
     });
     fillVoices(tts.voices);
+    voiceBackend = tts.backend?.name === "webgpu" ? "Grafikchip" : "Prozessor";
+    renderMeta();
     return tts;
   })();
   phononPromise.catch(() => { phononPromise = undefined; });
@@ -107,36 +127,39 @@ function fillVoices(voices) {
   sel.value = de.some((v) => v.name === cfg.voice) ? cfg.voice : de[0].name;
 }
 
-// Ein "Sprecher" pro Antwort: nimmt Sätze entgegen, erzeugt Audio und spielt es lückenlos ab.
+// Ein "Sprecher" pro Antwort: erzeugt Satz für Satz Audio und spielt die Sätze nacheinander ab,
+// während die nächsten schon berechnet werden.
 class PhononSpeaker {
-  constructor(signal) { this.signal = signal; this.chain = Promise.resolve(); this.playhead = 0; this.sources = new Set(); }
+  constructor(signal) {
+    this.signal = signal; this.gen = Promise.resolve(); this.queue = []; this.busy = false; this.error = null; this.idle = null;
+  }
   push(text) {
-    this.chain = this.chain.then(async () => {
+    this.gen = this.gen.then(async () => {
       if (this.signal.aborted) return;
       const tts = await getPhonon();
-      await tts.speak(text, { voice: cfg.voice, speed: cfg.speed, signal: this.signal, onAudio: (s) => this.play(s) });
+      const speech = await tts.speak(text, { voice: cfg.voice, speed: cfg.speed, signal: this.signal });
+      if (!this.signal.aborted) this.enqueue(wavUrl(speech.audio, speech.sampleRate));
     });
   }
-  play(samples) {
-    if (this.signal.aborted) return;
-    const buf = audioCtx.createBuffer(1, samples.length, 24000);
-    buf.copyToChannel(samples, 0);
-    const src = audioCtx.createBufferSource();
-    src.buffer = buf;
-    src.connect(audioCtx.destination);
-    const t = Math.max(audioCtx.currentTime + 0.03, this.playhead);
-    src.start(t);
-    this.playhead = t + buf.duration;
-    this.sources.add(src);
-    src.onended = () => this.sources.delete(src);
+  enqueue(url) { this.queue.push(url); if (!this.busy) this.next(); }
+  next() {
+    const url = this.queue.shift();
+    if (!url) { this.busy = false; this.idle?.(); return; }
+    this.busy = true;
     if (state === "thinking") setState("speaking");
+    player.src = url;
+    player.onended = player.onerror = () => { URL.revokeObjectURL(url); this.next(); };
+    player.play().catch((e) => {
+      this.error = new Error(e.name === "NotAllowedError" ? "Ton blockiert – tipp einmal auf den Knopf, dann klappt's." : `Abspielen fehlgeschlagen: ${e.message}`);
+      this.queue = []; this.busy = false; this.idle?.();
+    });
   }
   async done() {
-    await this.chain;
-    const rest = this.playhead - audioCtx.currentTime;
-    if (rest > 0) await sleep(rest * 1000, this.signal);
+    await this.gen;
+    if (this.busy) await new Promise((r) => { this.idle = r; this.signal.addEventListener("abort", r, { once: true }); });
+    if (this.error) throw this.error;
   }
-  stop() { for (const s of this.sources) { try { s.stop(); } catch {} } this.sources.clear(); }
+  stop() { player.pause(); this.queue = []; this.busy = false; this.idle?.(); }
 }
 
 class BrowserSpeaker {
@@ -447,3 +470,15 @@ const lastBot = [...history].reverse().find((m) => m.role === "assistant");
 if (lastBot) showBot(lastBot.content);
 if (!cfg.key) setStatus("Zuerst oben rechts den API-Key eintragen");
 if (!SR && !navigator.mediaDevices?.getUserMedia) setStatus("Kein Mikrofon verfügbar – du kannst unten tippen.");
+
+// Stimme gleich beim Öffnen laden (liegt mit auf der Website, danach im Browser-Cache).
+if (cfg.tts === "phonon") {
+  getPhonon()
+    .then(() => { if (state === "idle") setStatus("Bereit – tippen und losreden"); })
+    .catch((err) => {
+      console.error(err);
+      cfg.tts = "browser";
+      renderMeta();
+      setStatus("Lokale Stimme läuft auf diesem Gerät nicht – ich nehme die Browser-Stimme.", true);
+    });
+}

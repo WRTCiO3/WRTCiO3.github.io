@@ -140,7 +140,7 @@ function readVoice(buffer) {
 }
 
 // src/files.ts
-var hubFile = (repo, revision, path) => `https://huggingface.co/${repo}/resolve/${revision}/${path}`;
+var hubFile = (repo, revision, path) => new URL(`../../models/${repo}/${path}`, import.meta.url).href; // lokal gespiegelt (Voice-App)
 var MODEL_CACHE = "phonon-webgpu";
 var DEFAULT_VOICE = { en: "Delia", fr: "Augustin", de: "Mats", es: "Marcos", pt: "Davi" };
 var FORTY_REPO = "blixt/phonon-40m-webgpu";
