@@ -6,7 +6,7 @@
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 6;
+const APP_VERSION = 7;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -743,10 +743,12 @@ function updateLoader(p) {
     ld.pct.textContent = "100 %";
     ld.speed.textContent = "";
   } else {
-    ld.phase.textContent = p.fetched > 0 ? "Wird heruntergeladen …" : "Wird aus dem Speicher geladen …";
+    ld.bar.parentElement.classList.remove("busy");
+    ld.phase.textContent = dlRunning ? "Wird heruntergeladen … (Fortschritt wird laufend gespeichert)" : p.fetched > 0 ? "Wird heruntergeladen …" : "Wird aus dem Speicher geladen …";
     ld.bar.style.width = `${pct.toFixed(1)}%`;
     ld.pct.textContent = `${Math.floor(pct)} %`;
     if (!ldStart && p.fetched > 0) { ldStart = performance.now(); ldFetched0 = p.fetched; }
+    if (!dlRunning && ldStart && p.fetched < ldFetched0) { ldStart = 0; }
     const secs = (performance.now() - ldStart) / 1000;
     if (ldStart && secs > 2) {
       const rate = (p.fetched - ldFetched0) / secs;
@@ -787,8 +789,10 @@ function loaderLoading(fromCache) {
   // Wächter: kommt 45 s lang kein Fortschritt, Fehler anzeigen statt ewig bei 0 % zu stehen
   ldWatch = setInterval(() => {
     if (zonosReady) { clearInterval(ldWatch); return; }
+    if (document.visibilityState !== "visible") { ldLastProgress = performance.now(); return; }
     const still = (performance.now() - ldLastProgress) / 1000;
-    if (still > 45 && !ld.bar.parentElement.classList.contains("busy")) loaderFailed("Der Download kommt nicht in Gang (45 Sekunden ohne Fortschritt).");
+    if (dlRunning) { if (still > 20) ld.phase.textContent = "Verbindung hakt – ich versuche es weiter …"; return; }
+    if (still > 60 && !ld.bar.parentElement.classList.contains("busy")) loaderFailed("Die Stimme startet nicht (60 Sekunden ohne Fortschritt).");
     else if (still > 240) loaderFailed("Das Einrichten dauert ungewöhnlich lange – dein Handy schafft das Modell vielleicht nicht.");
   }, 3000);
   showStorage();
@@ -803,15 +807,10 @@ function loaderFailed(msg) {
   ld.err.textContent = msg;
   ld.log.hidden = false;
   ld.log.textContent = logLines.slice(-12).join("\n");
-  ld.start.hidden = false; ld.start.textContent = "Nochmal versuchen";
+  ld.start.hidden = false; ld.start.textContent = "Weiter versuchen";
   ld.skip.hidden = false;
 }
-ld.start.addEventListener("click", () => {
-  if (ld.start.textContent === "Nochmal versuchen") { location.reload(); return; }
-  navigator.storage?.persist?.().then((ok) => log(`Fester Speicher: ${ok ? "ja" : "nein"}`)).catch(() => {});
-  loaderLoading(false);
-  getZonos().catch((e) => loaderFailed(e.message));
-});
+ld.start.addEventListener("click", () => { downloadThenStart(); });
 ld.skip.addEventListener("click", () => { clearInterval(ldWatch); ld.el.hidden = true; });
 // Tempo-Test: dieselbe 54-MB-Datei einmal von Hugging Face und einmal von GitHub laden.
 async function speedOf(url, maxMs = 10000) {
@@ -839,6 +838,133 @@ $("#ldTest").addEventListener("click", async () => {
   log(`Tempo-Test: HF ${fmtRate(hf)}, GitHub ${fmtRate(gh)}`);
 });
 
+// ---------- Fortsetzbarer Download ----------
+// Die großen Modelldateien werden in 4-MB-Stücken geladen. Jedes fertige Stück wird sofort gespeichert.
+// Bricht der Download ab (App gewechselt, Netz weg, App geschlossen), geht es beim nächsten Mal ab dem
+// letzten fertigen Stück weiter. Ist eine Datei komplett, wird sie dort abgelegt, wo die HD-Engine sie sucht.
+const ZONOS_FILES = {
+  "backbone/shard-000.bin": 101007360, "backbone/shard-001.bin": 65155584, "backbone/shard-002.bin": 54345984,
+  "backbone/shard-003.bin": 64696832, "backbone/shard-004.bin": 67090688, "backbone/shard-005.bin": 67090688,
+  "backbone/shard-006.bin": 53144320, "backbone/shard-007.bin": 67090688, "backbone/shard-008.bin": 67090688,
+  "backbone/shard-009.bin": 67090688, "backbone/shard-010.bin": 1184000,
+  "zac/shard-000.bin": 6291456, "zac/shard-001.bin": 75497472, "zac/shard-002.bin": 66758656,
+  "zac/shard-003.bin": 67106816, "zac/shard-004.bin": 29884152,
+};
+const PART = 4 * 1024 * 1024;
+const PARTS_CACHE = "voice-dl-parts";
+const ENGINE_CACHE = "zonos3-web-models-v5"; // Name aus der HD-Engine
+const partKey = (url, i) => `${url}?part=${i}`;
+const waitVisible = () => document.visibilityState === "visible" ? Promise.resolve() :
+  new Promise((r) => document.addEventListener("visibilitychange", function on() {
+    if (document.visibilityState === "visible") { document.removeEventListener("visibilitychange", on); r(); }
+  }));
+
+async function zonosStatus() {
+  try {
+    const eng = await caches.open(ENGINE_CACHE);
+    let complete = 0;
+    for (const p of Object.keys(ZONOS_FILES)) if (await eng.match(ZONOS_BASE + p)) complete++;
+    if (complete === Object.keys(ZONOS_FILES).length) return "complete";
+    const parts = await caches.open(PARTS_CACHE);
+    if (complete || (await parts.keys()).length || store.get("voice.zonosStarted")) return "partial";
+  } catch {}
+  return "none";
+}
+
+let dlRunning = null;
+function resumableDownload(onProgress) {
+  dlRunning ??= (async () => {
+    const parts = await caches.open(PARTS_CACHE);
+    const eng = await caches.open(ENGINE_CACHE);
+    const total = Object.values(ZONOS_FILES).reduce((a, b) => a + b, 0);
+    let done = 0, fetched = 0;
+    const inflight = new Map();
+    const report = () => {
+      let extra = 0;
+      for (const v of inflight.values()) extra += v;
+      onProgress({ loaded: done + extra, total, fetched: fetched + extra });
+    };
+    const jobs = [];
+    const missing = new Map(); // url -> fehlende Stücke
+    for (const [path, size] of Object.entries(ZONOS_FILES)) {
+      const url = ZONOS_BASE + path;
+      if (await eng.match(url)) { done += size; continue; }
+      const n = Math.ceil(size / PART);
+      let left = 0;
+      for (let i = 0; i < n; i++) {
+        const len = Math.min(size, (i + 1) * PART) - i * PART;
+        if (await parts.match(partKey(url, i))) done += len;
+        else { jobs.push({ url, size, i, n, len }); left++; }
+      }
+      missing.set(url, { left, n, size });
+    }
+    log(`Download: ${bytesText(done)} schon da, ${jobs.length} Stücke fehlen`);
+    report();
+
+    const assemble = async (url) => {
+      const m = missing.get(url);
+      const blobs = [];
+      for (let i = 0; i < m.n; i++) blobs.push(await (await parts.match(partKey(url, i))).blob());
+      await eng.put(url, new Response(new Blob(blobs), { headers: { "content-type": "application/octet-stream" } }));
+      for (let i = 0; i < m.n; i++) await parts.delete(partKey(url, i));
+      log(`Fertig: ${url.split("/web/")[1]}`);
+    };
+    // Dateien, deren Stücke schon alle da sind, gleich zusammensetzen
+    for (const [url, m] of missing) if (m.left === 0) await assemble(url);
+
+    const runJob = async (j) => {
+      const start = j.i * PART, end = start + j.len - 1;
+      for (let attempt = 1; ; attempt++) {
+        await waitVisible();
+        try {
+          const res = await fetch(j.url, { headers: { Range: `bytes=${start}-${end}` } });
+          if (res.status !== 206 && !(res.status === 200 && j.n === 1)) throw new Error(`HTTP ${res.status}`);
+          const reader = res.body.getReader();
+          const chunks = [];
+          let got = 0;
+          for (;;) {
+            const { done: fin, value } = await reader.read();
+            if (fin) break;
+            chunks.push(value); got += value.byteLength;
+            inflight.set(j, got); report();
+          }
+          if (got !== j.len) throw new Error(`unvollständig (${got}/${j.len})`);
+          await parts.put(partKey(j.url, j.i), new Response(new Blob(chunks)));
+          inflight.delete(j);
+          done += j.len; fetched += j.len; report();
+          const m = missing.get(j.url);
+          if (--m.left === 0) await assemble(j.url);
+          return;
+        } catch (e) {
+          inflight.delete(j); report();
+          log(`Stück ${j.i + 1}/${j.n} abgebrochen (${e.message}) – neuer Versuch`);
+          await sleep(Math.min(10000, 1500 * attempt));
+        }
+      }
+    };
+    let next = 0;
+    const worker = async () => { while (next < jobs.length) await runJob(jobs[next++]); };
+    await Promise.all(Array.from({ length: 4 }, worker));
+    store.set("voice.zonosDownloadDone", true);
+    log("Download komplett");
+  })();
+  dlRunning.finally(() => { dlRunning = null; });
+  return dlRunning;
+}
+
+async function downloadThenStart() {
+  store.set("voice.zonosStarted", true);
+  navigator.storage?.persist?.().then((ok) => log(`Fester Speicher: ${ok ? "ja" : "nein"}`)).catch(() => {});
+  loaderLoading(false);
+  try {
+    await resumableDownload(updateLoader);
+    ld.phase.textContent = "Download fertig – die Stimme wird gestartet …";
+    await getZonos();
+  } catch (e) {
+    loaderFailed(e.message);
+  }
+}
+
 async function zonosCached() {
   try {
     if (store.get("voice.zonosDownloaded")) return true;
@@ -863,9 +989,10 @@ function startZonos() {
     return;
   }
   if (zonosReady || zonosPromise) return;
-  zonosCached().then((cached) => {
-    if (!cached) { loaderAsk(); return; }
-    log("HD-Stimme liegt schon auf dem Gerät – starte aus dem Speicher");
+  zonosStatus().then((st) => {
+    log(`HD-Stimme: ${st === "complete" ? "komplett auf dem Gerät" : st === "partial" ? "teilweise geladen – setze fort" : "noch nicht geladen"}`);
+    if (st === "none") { loaderAsk(); return; }
+    if (st === "partial") { downloadThenStart(); return; }
     loaderLoading(true);
     getZonos().catch((e) => loaderFailed(e.message));
   });
