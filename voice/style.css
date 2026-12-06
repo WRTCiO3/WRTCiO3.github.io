@@ -107,3 +107,16 @@ a.hint { color: var(--accent); }
 .small { align-self: flex-start; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 14px; margin-top: 4px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
 .primary { background: var(--accent); color: #fff; border: 0; border-radius: 12px; padding: 10px 18px; font-weight: 600; }
+
+.loader { position: fixed; inset: 0; z-index: 10; background: var(--bg); display: grid; place-items: center; padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
+.loader-card { width: min(440px, 100%); display: flex; flex-direction: column; gap: 12px; }
+.loader-card h2 { margin: 0; font-size: 28px; line-height: 1.1; letter-spacing: -0.02em; }
+.phase { margin: 0; color: var(--soft); }
+.track { height: 14px; border-radius: 999px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.track i { display: block; height: 100%; width: 0%; background: var(--accent); border-radius: inherit; transition: width .2s linear; }
+.track.busy i { width: 100% !important; background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 45%, var(--bg)), var(--accent)); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+.ldrow { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-variant-numeric: tabular-nums; }
+.ldrow strong { font-size: 40px; letter-spacing: -0.02em; }
+.ldrow span { color: var(--soft); white-space: nowrap; }
+.lderr { margin: 0; color: var(--danger); }

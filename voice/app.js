@@ -6,7 +6,7 @@
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 3;
+const APP_VERSION = 4;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -241,6 +241,7 @@ function getZonos() {
     const fmt = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`);
     await engine.init((p) => {
       zonosPct = p.total ? `${fmt(p.loaded)} von ${fmt(p.total)}` : "";
+      updateLoader(p);
       // Download fertig, jetzt kommt das Laden in den Grafikspeicher: stürzt die Seite hier ab,
       // ist das Handy zu schwach – das merken wir uns für den nächsten Start.
       if (p.total && p.loaded >= p.total && !store.get("voice.zonosLoading")) store.set("voice.zonosLoading", Date.now());
@@ -256,6 +257,7 @@ function getZonos() {
     await zonosGenerate(z, "Hallo.").catch(() => {}); // aufwärmen
     store.set("voice.zonosLoading", null);
     zonosReady = true;
+    $("#loader").hidden = true;
     log(`HD-Stimme bereit (${Object.keys(zonosSpeakers).join(", ")})`);
     renderMeta();
     return z;
@@ -709,6 +711,48 @@ if (!navigator.mediaDevices?.getUserMedia) setStatus("Kein Mikrofon verfügbar �
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch((e) => console.warn("SW", e));
 navigator.storage?.persist?.().catch(() => {});
 
+// ---------- Download-Bildschirm ----------
+const ld = { el: $("#loader"), phase: $("#ldPhase"), bar: $("#ldBar"), pct: $("#ldPct"), bytes: $("#ldBytes"), speed: $("#ldSpeed"), err: $("#ldError"), skip: $("#ldSkip") };
+let ldStart = 0, ldFetched0 = 0;
+function bytesText(n) { return n >= 1e9 ? `${(n / 1e9).toFixed(2).replace(".", ",")} GB` : `${Math.round(n / 1e6)} MB`; }
+function updateLoader(p) {
+  if (!p.total) return;
+  const pct = Math.min(100, (100 * p.loaded) / p.total);
+  if (pct >= 100) {
+    ld.phase.textContent = "Download fertig – die Stimme wird eingerichtet. Das dauert einen Moment …";
+    ld.bar.parentElement.classList.add("busy");
+    ld.pct.textContent = "100 %";
+    ld.speed.textContent = "";
+  } else {
+    ld.phase.textContent = p.fetched > 0 ? "Wird heruntergeladen …" : "Wird aus dem Speicher geladen …";
+    ld.bar.style.width = `${pct.toFixed(1)}%`;
+    ld.pct.textContent = `${Math.floor(pct)} %`;
+    if (!ldStart && p.fetched > 0) { ldStart = performance.now(); ldFetched0 = p.fetched; }
+    const secs = (performance.now() - ldStart) / 1000;
+    if (ldStart && secs > 2) {
+      const rate = (p.fetched - ldFetched0) / secs;
+      const left = rate > 0 ? Math.round((p.total - p.loaded) / rate) : 0;
+      ld.speed.textContent = `${(rate / 1e6).toFixed(1).replace(".", ",")} MB/s${left ? ` · noch etwa ${left >= 90 ? `${Math.round(left / 60)} Min.` : `${left} s`}` : ""}`;
+    }
+  }
+  ld.bytes.textContent = `${bytesText(p.loaded)} von ${bytesText(p.total)}`;
+}
+function showLoader() {
+  ld.el.hidden = false;
+  ld.err.hidden = true;
+  ld.skip.hidden = true;
+  ld.bar.parentElement.classList.remove("busy");
+}
+function loaderFailed(msg) {
+  ld.el.hidden = false;
+  ld.phase.textContent = "Das hat nicht geklappt.";
+  ld.bar.parentElement.classList.remove("busy");
+  ld.err.hidden = false;
+  ld.err.textContent = msg;
+  ld.skip.hidden = false;
+}
+ld.skip.addEventListener("click", () => { ld.el.hidden = true; });
+
 // HD-Stimme im Hintergrund laden. Ist die Seite beim letzten Laden abgestürzt (zu wenig Speicher),
 // bleibt es bei Phonon.
 function startZonos() {
@@ -722,10 +766,12 @@ function startZonos() {
     store.set("voice.zonosLoading", null);
     return;
   }
+  if (!zonosReady) showLoader();
   getZonos().catch((e) => {
     cfg.tts = "phonon";
     renderMeta();
     setStatus(`HD-Stimme geht hier nicht (${e.message}) – ich nutze Phonon.`, true);
+    loaderFailed(`${e.message}. Du kannst mit der schnellen Stimme (Phonon) weitermachen.`);
   });
 }
 startZonos();
@@ -746,6 +792,7 @@ if (cfg.tts !== "browser") {
 
 // ---------- Version & Updates ----------
 $("#ver").textContent = `v${APP_VERSION}`;
+$("#ldVer").textContent = `App-Version v${APP_VERSION}`;
 $("#ver").addEventListener("click", () => {
   const el = $("#debug");
   el.hidden = !el.hidden;
