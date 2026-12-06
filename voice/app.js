@@ -6,7 +6,7 @@
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 10;
+const APP_VERSION = 11;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -56,11 +56,49 @@ if (!cfg.key) cfg.key = BUILTIN_KEY;
   }
 }
 const MAX_HISTORY = 10; // hält die Token pro Anfrage klein (Groq free: 8.000 Token/Minute)
-let history = store.get("voice.history") || [];
+// ---------- Chats ----------
+// Mehrere Chats, gespeichert auf dem Gerät. Wird die App frisch gestartet (weggewischt und neu geöffnet),
+// beginnt automatisch ein neuer, leerer Chat. Alte Chats findest du oben links unter "Chats".
+let chats = store.get("voice.chats") || [];
+{
+  const old = store.get("voice.history"); // Verlauf aus älteren Versionen übernehmen
+  if (old?.length) { chats.push({ id: "c" + Date.now(), created: Date.now(), updated: Date.now(), messages: old }); store.set("voice.history", null); }
+}
+let chat = null;
+let history = [];
+function freshStart() {
+  try { if (sessionStorage.getItem("voice.session")) return false; sessionStorage.setItem("voice.session", "1"); } catch {}
+  return true;
+}
+function newChat() {
+  chat = { id: "c" + Date.now(), created: Date.now(), updated: Date.now(), messages: [] };
+  history = chat.messages;
+  store.set("voice.currentChat", chat.id);
+}
+function openChat(id) {
+  const c = chats.find((x) => x.id === id);
+  if (!c) return newChat();
+  chat = c;
+  history = chat.messages;
+  store.set("voice.currentChat", chat.id);
+}
+function saveChat() {
+  if (!chat || !chat.messages.length) return;
+  chat.updated = Date.now();
+  if (!chats.includes(chat)) chats.unshift(chat);
+  if (chat.messages.length > 400) chat.messages.splice(0, chat.messages.length - 400);
+  chats.sort((a, b) => b.updated - a.updated);
+  store.set("voice.chats", chats.slice(0, 100));
+}
+function chatTitle(c) {
+  const first = c.messages.find((m) => m.role === "user")?.content || "Neuer Chat";
+  return first.length > 48 ? first.slice(0, 46) + " …" : first;
+}
+if (freshStart()) newChat(); else openChat(store.get("voice.currentChat"));
 
 // ---------- Oberfläche ----------
 const ui = {
-  talk: $("#talk"), status: $("#status"), end: $("#end"), you: $("#youLine"), bot: $("#botLine"), meta: $("#meta"),
+  talk: $("#talk"), status: $("#status"), end: $("#end"), log: $("#log"), meta: $("#meta"),
 };
 let state = "idle";
 function setState(s, text) {
@@ -75,14 +113,35 @@ function setStatus(text, isError = false) {
   ui.status.textContent = text;
   ui.status.classList.toggle("error", isError);
 }
-function showYou(text, interim = false) {
-  ui.you.hidden = !text;
-  ui.you.textContent = text;
-  ui.you.classList.toggle("interim", interim);
+let liveBot = null;
+function bubble(role, text) {
+  const p = document.createElement("p");
+  p.className = `msg ${role}`;
+  p.textContent = text;
+  ui.log.append(p);
+  ui.log.scrollTop = ui.log.scrollHeight;
+  return p;
+}
+function renderChat() {
+  ui.log.replaceChildren();
+  liveBot = null;
+  if (!history.length) {
+    const e = document.createElement("p");
+    e.className = "empty";
+    e.textContent = "Neuer Chat – tipp auf den Knopf und rede los.";
+    ui.log.append(e);
+  }
+  for (const m of history) bubble(m.role === "user" ? "user" : "bot", m.content);
+}
+function showYou(text) {
+  ui.log.querySelector(".empty")?.remove();
+  if (text) bubble("user", text);
 }
 function showBot(text) {
-  ui.bot.hidden = !text;
-  ui.bot.textContent = text;
+  if (!text) { liveBot = null; return; }
+  liveBot ??= bubble("bot", "");
+  liveBot.textContent = text;
+  ui.log.scrollTop = ui.log.scrollHeight;
 }
 function renderMeta() {
   const voice =
@@ -583,8 +642,8 @@ async function conversation(text) {
     if (tail) sp.push(tail);
     history.push({ role: "assistant", content: full });
     answered = true;
-    history = history.slice(-MAX_HISTORY * 2);
-    store.set("voice.history", history);
+    liveBot = null;
+    saveChat();
 
     await sp.done();
     if (ctrl.signal.aborted) return;
@@ -593,7 +652,16 @@ async function conversation(text) {
   } catch (err) {
     if (ctrl.signal.aborted || err.name === "AbortError") {
       // Unterbrochen, bevor die KI etwas gesagt hat: deine Frage wird mit dem Nächsten zusammengelegt
-      if (!answered && !timing.sound && history.at(-1)?.role === "user") carry = `${history.pop().content} ${carry}`.trim();
+      if (!answered && !timing.sound && history.at(-1)?.role === "user") {
+        carry = `${history.pop().content} ${carry}`.trim();
+        liveBot?.remove(); liveBot = null;
+        [...ui.log.querySelectorAll(".msg.user")].at(-1)?.remove();
+      } else if (!answered && liveBot?.textContent) {
+        // unterbrochen, während die KI schon sprach: das bisher Gesagte behalten
+        history.push({ role: "assistant", content: liveBot.textContent + " …" });
+        liveBot = null;
+        saveChat();
+      }
       return;
     }
     console.error(err);
@@ -692,10 +760,11 @@ $("#loadModels").addEventListener("click", async () => {
   }
 });
 $("#clearHistory").addEventListener("click", () => {
-  history = [];
-  store.set("voice.history", history);
-  showYou(""); showBot("");
-  $("#clearHistory").textContent = "Verlauf gelöscht";
+  chats = [];
+  store.set("voice.chats", chats);
+  newChat();
+  renderChat();
+  $("#clearHistory").textContent = "Alle Chats gelöscht";
 });
 $("#settingsForm").addEventListener("submit", (e) => {
   if (e.submitter?.value !== "save") return;
@@ -727,8 +796,39 @@ function sleep(ms, signal) {
 }
 
 renderMeta();
-const lastBot = [...history].reverse().find((m) => m.role === "assistant");
-if (lastBot) showBot(lastBot.content);
+renderChat();
+
+// ---------- Chat-Liste ----------
+const chatDlg = $("#chatsDlg");
+function renderChatList() {
+  const list = $("#chatList");
+  list.replaceChildren();
+  if (!chats.length) { const e = document.createElement("p"); e.className = "hint"; e.textContent = "Noch keine gespeicherten Chats."; list.append(e); }
+  for (const c of chats) {
+    const row = document.createElement("div");
+    row.className = "chatrow" + (c === chat ? " current" : "");
+    const open = document.createElement("button");
+    open.className = "chatopen";
+    const t = document.createElement("span"); t.textContent = chatTitle(c);
+    const d = document.createElement("small");
+    d.textContent = `${new Date(c.updated).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · ${c.messages.length} Nachrichten`;
+    open.append(t, d);
+    open.addEventListener("click", () => { interrupt(); openChat(c.id); renderChat(); chatDlg.close(); });
+    const del = document.createElement("button");
+    del.className = "icon del"; del.setAttribute("aria-label", "Chat löschen"); del.textContent = "✕";
+    del.addEventListener("click", () => {
+      chats = chats.filter((x) => x !== c);
+      store.set("voice.chats", chats);
+      if (c === chat) { newChat(); renderChat(); }
+      renderChatList();
+    });
+    row.append(open, del);
+    list.append(row);
+  }
+}
+$("#openChats").addEventListener("click", () => { renderChatList(); chatDlg.showModal(); });
+$("#newChat").addEventListener("click", () => { interrupt(); carry = ""; newChat(); renderChat(); chatDlg.close(); if (state !== "idle") setState(mic ? "listening" : "idle"); });
+$("#closeChats").addEventListener("click", () => chatDlg.close());
 if (!cfg.key) setStatus("Zuerst oben rechts den API-Key eintragen");
 if (!navigator.mediaDevices?.getUserMedia) setStatus("Kein Mikrofon verfügbar – du kannst unten tippen.");
 
@@ -1035,8 +1135,8 @@ function startZonos() {
     log(`HD-Stimme: ${st === "complete" ? "komplett auf dem Gerät" : st === "partial" ? "teilweise geladen – setze fort" : "noch nicht geladen"}`);
     if (st === "none") { loaderAsk(); return; }
     if (st === "partial") { downloadThenStart(); return; }
-    loaderLoading(true);
-    getZonos().catch((e) => loaderFailed(e.message));
+    // Liegt schon komplett auf dem Gerät: im Hintergrund starten, der Chat ist sofort da.
+    getZonos().catch((e) => { log(`HD-Stimme Start-Fehler: ${e.message}`); setStatus(`HD-Stimme startet nicht: ${e.message}`, true); });
   });
 }
 startZonos();

@@ -43,17 +43,22 @@ button { font: inherit; color: inherit; }
 .icon { background: none; border: 0; width: 44px; height: 44px; display: grid; place-items: center; color: var(--soft); border-radius: 12px; }
 .icon:active { background: var(--panel); }
 
-.stage { flex: 1; display: flex; flex-direction: column; max-width: 560px; width: 100%; margin: 0 auto; }
-.log { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 12px; padding: 8px 0 24px; min-height: 120px; overflow-y: auto; }
+.stage { flex: 1; min-height: 0; display: flex; flex-direction: column; max-width: 560px; width: 100%; margin: 0 auto; }
+.log { flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 8px 0 20px; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.log > :first-child { margin-top: auto; }
+.msg { margin: 0; padding: 10px 14px; border-radius: 18px; max-width: 85%; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.user { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 6px; }
+.msg.bot { align-self: flex-start; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); border-bottom-left-radius: 6px; font-size: 17px; }
+.empty { margin: 0; color: var(--soft); text-align: center; }
 .line { margin: 0; font-size: 17px; }
 .line.user { color: var(--soft); }
 .line.user::before { content: "Du: "; }
 .line.bot { font-size: 19px; line-height: 1.45; }
 .line.interim { opacity: .6; }
 
-.talk { display: flex; flex-direction: column; align-items: center; gap: 12px; padding-bottom: 20px; }
+.talk { display: flex; flex-direction: column; align-items: center; gap: 10px; padding-bottom: 14px; }
 .orb {
-  position: relative; width: 148px; height: 148px; border-radius: 50%;
+  position: relative; width: 120px; height: 120px; border-radius: 50%;
   border: 0; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line);
   display: grid; place-items: center; cursor: pointer; transition: transform .15s;
 }
@@ -123,3 +128,12 @@ a.hint { color: var(--accent); }
 .lderr { margin: 0; color: var(--danger); }
 .big { padding: 16px 20px; font-size: 18px; }
 #ldStorage { white-space: pre-line; }
+.chats { padding: 20px max(16px, env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); display: flex; flex-direction: column; gap: 12px; }
+.chatshead { display: flex; align-items: center; justify-content: space-between; }
+.chatshead h2 { margin: 0; font-size: 22px; }
+#chatList { display: flex; flex-direction: column; gap: 6px; max-height: 60svh; overflow-y: auto; }
+.chatrow { display: flex; align-items: center; gap: 4px; border-radius: 12px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+.chatrow.current { box-shadow: inset 0 0 0 2px var(--accent); }
+.chatopen { flex: 1; text-align: left; background: none; border: 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
+.chatopen small { color: var(--soft); font-size: 13px; }
+.icon.del { color: var(--soft); font-size: 16px; }
