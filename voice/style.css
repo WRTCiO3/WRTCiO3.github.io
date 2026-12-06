@@ -95,6 +95,18 @@ body[data-state="idle"] #talk { animation: breathe 3.4s ease-in-out infinite; }
 .send { width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; background: #0B0B0D; color: #FFE45C; display: grid; place-items: center; }
 .meta { margin: 9px 0 2px; font: 500 11.5px Inter, system-ui, sans-serif; color: rgba(26,20,5,.66); font-variant-numeric: tabular-nums; }
 .debug { font: 12px/1.45 ui-monospace, Menlo, monospace; background: rgba(10,10,12,.85); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 10px; max-height: 28svh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 10px; text-align: left; flex: none; }
+/* Stimm-Labor */
+#labText { width: 100%; resize: vertical; }
+#labList { display: flex; flex-direction: column; gap: 6px; max-height: 50svh; overflow-y: auto; }
+.labrow { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); }
+.labrow.current { border-color: var(--y); }
+.labrow .lbl { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.labrow small { color: var(--soft); font-size: 13px; }
+.labrow .play { width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--y); color: #1A1405; font-size: 16px; flex: none; }
+.labrow .play[disabled] { opacity: .5; }
+.labrow .take { background: none; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; color: var(--ink); font-size: 14px; flex: none; }
+.labrow.current .take { border-color: var(--y); color: var(--y); }
+
 @media (prefers-reduced-motion: reduce) { .fog i, #talk { animation: none !important; } }
 
 /* Formulare & Dialoge */

@@ -6,7 +6,7 @@
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 19;
+const APP_VERSION = 20;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -399,7 +399,7 @@ class LocalSpeaker {
     player.src = url;
     // Klappt die Tempo-Steuerung der HD-Stimme nicht, beschleunigen wir beim Abspielen (Tonhöhe bleibt gleich)
     player.preservesPitch = true; player.webkitPreservesPitch = true;
-    player.playbackRate = this.synth === zonosSynth && !controlsOk ? Math.max(0.8, Math.min(1.6, cfg.speed || 1.2)) : 1;
+    player.playbackRate = this.synth === zonosSynth && playSpeedup() ? Math.max(0.8, Math.min(1.6, cfg.speed || 1.2)) : 1;
     // eine kurze Reaktion ("Okay") erst ausklingen lassen
     const start = () => player.play().catch((e) => {
       clearTimeout(guard);
@@ -507,32 +507,53 @@ const MOODS = {
   verwirrt: { "emotions.confused": 1.5 },
   flüsternd: { "delivery.whisper": 1 },
 };
-const BASE_CONTROLS = { "delivery.conversational": 1.5 }; // spontan gesprochen statt vorgelesen
-let controlsOk = true;
+// Klang-Profile der HD-Stimme. Im Stimm-Labor (Einstellungen → Stimme) kann man sie
+// nebeneinander anhören und eins auswählen. Werte stammen aus Messungen (Tonhöhen-Spanne,
+// Erkennungsfehler per Whisper) mit dem echten Modell.
+const VOICE_PROFILES = {
+  natuerlich: { label: "Natürlich (empfohlen)", temp: 0.75, laci: true, speedMode: "rate", note: "Satzmelodie wie im Original, Tempo direkt vom Modell" },
+  abspielen: { label: "Natürlich, Tempo beim Abspielen", temp: 0.75, laci: true, speedMode: "play", note: "Volle Satzmelodie, wird beim Abspielen schneller gemacht" },
+  lebendig: { label: "Lebendig", temp: 0.75, laci: true, speedMode: "rate", controls: { "pitch.pitch_range": 1.5, "expressive.expressive": 3 }, note: "Mehr Auf und Ab in der Stimme" },
+  ausdruck: { label: "Sehr ausdrucksstark", temp: 0.75, laci: true, speedMode: "rate", controls: { "pitch.pitch_range": 1.5, "expressive.expressive": 6 }, note: "Stark bewegt, kann übertrieben wirken" },
+  alt: { label: "Alte Einstellung (bis v19)", temp: 0.6, speedMode: "steer", controls: { "delivery.conversational": 1.5 }, note: "Zum Vergleich: flacher und tiefer" },
+};
+const DEFAULT_PROFILE = "natuerlich";
+let controlsOk = true, laciOk = true, rateOk = true;
+// Muss die App das Tempo beim Abspielen machen? (Profil will es so, oder das Modell kann es gerade nicht)
+function playSpeedup() { const p = voiceProfile(); return p.speedMode === "play" || (p.speedMode === "rate" && !rateOk) || (p.speedMode === "steer" && !controlsOk); }
+function voiceProfile() { return VOICE_PROFILES[cfg.vprofile] || VOICE_PROFILES[DEFAULT_PROFILE]; }
 // Tempo der HD-Stimme: Regler "Tempo" (1,0 = normal) → Steuer-Richtung delivery.tempo (+2 ≈ 1,6× so schnell)
 function tempoDose() { return Math.max(-1.5, Math.min(2, ((cfg.speed || 1.2) - 1) * 4)); }
-function moodControls(mood) {
+function moodControls(mood, prof = voiceProfile()) {
   if (!controlsOk) return null;
-  const c = { "delivery.tempo": tempoDose() };
-  if (cfg.emotion) Object.assign(c, BASE_CONTROLS, MOODS[mood] || {});
-  return c;
+  const c = { ...(prof.controls || {}) };
+  const t = tempoDose();
+  if (prof.speedMode === "steer" && Math.abs(t) > 0.05) c["delivery.tempo"] = (c["delivery.tempo"] || 0) + t;
+  if (cfg.emotion) for (const [k, v] of Object.entries(MOODS[mood] || {})) c[k] = (c[k] || 0) + v;
+  return Object.keys(c).length ? c : null;
 }
-async function zonosGenerate(z, text, signal, controls) {
+async function zonosGenerate(z, text, signal, controls, prof = voiceProfile()) {
   const id = zonosSpeakers[cfg.zvoice] || Object.values(zonosSpeakers)[0];
-  const body = { text, language: "de", speaker_mode: "embedding", speaker_embedding_id: id, stream: true, format: "pcm", seed: ZONOS_SEED, temperature: 0.6 };
+  // Fester Seed: jedes Stück klingt nach derselben Person
+  const body = { text, language: "de", speaker_mode: "embedding", speaker_embedding_id: id, stream: true, format: "pcm", seed: prof.seed ?? ZONOS_SEED, temperature: prof.temp ?? 0.75 };
+  if (prof.laci && laciOk) body.laci = true; // Schutz gegen verschluckte/erfundene Wörter und abgeschnittene Sätze
+  // Tempo über die Sprechtempo-Zeile des Modells (Bytes pro Sekunde, normal ≈ 14). Über 17 wird es
+  // laut Messung monoton und verschluckt Wörter, darum gedeckelt.
+  const sp = cfg.speed || 1;
+  if (prof.speedMode === "rate" && rateOk && Math.abs(sp - 1) > 0.02) body.condition_values = { speaking_rate: Math.max(10, Math.min(17, 14.2 * sp)) };
   if (controls && controlsOk) body.controls = controls;
   const res = await z.localFetch("/v2/generate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    // Fester Seed und etwas ruhigeres Sampling: jedes Stück klingt nach derselben Person
     body: JSON.stringify(body),
     signal,
   });
-  if (!res.ok && body.controls) {
+  if (!res.ok && (body.controls || body.laci || body.condition_values)) {
     let why = ""; try { why = JSON.stringify(await res.json()).slice(0, 160); } catch {}
-    log(`Stimmungs-Steuerung abgelehnt (${res.status} ${why}) – ohne weiter`);
-    controlsOk = false;
-    return zonosGenerate(z, text, signal, null);
+    if (body.condition_values) { rateOk = false; log(`Sprechtempo-Zeile abgelehnt (${res.status} ${why}) – Tempo beim Abspielen`); }
+    else if (body.laci) { laciOk = false; log(`Satz-Schutz abgelehnt (${res.status} ${why}) – ohne weiter`); }
+    else { controlsOk = false; log(`Stimmungs-Steuerung abgelehnt (${res.status} ${why}) – ohne weiter`); }
+    return zonosGenerate(z, text, signal, controlsOk ? controls : null, prof);
   }
   if (!res.ok) throw new Error(`HD-Stimme: Fehler ${res.status}`);
   const buf = await res.arrayBuffer();
@@ -672,7 +693,8 @@ async function startMic() {
     let sum = 0;
     for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
     const rms = Math.sqrt(sum / x.length);
-    if (micMuted) { micLevel = 0; talking = false; voiced = 0; chunks = []; return; }
+    // Stummgeschaltet oder im Stimm-Labor (dort spielen Hörproben): nichts aufnehmen
+    if (micMuted || document.getElementById("labDlg").open) { micLevel = 0; talking = false; voiced = 0; chunks = []; return; }
     micLevel = Math.min(1, rms * 18);
     // Während die KI spricht, höhere Schwelle (damit sie sich nicht selbst unterbricht)
     const loud = state === "speaking" || !!paused;
@@ -1027,7 +1049,8 @@ async function conversation(text) {
       }
       full = raw;
       showBot(clean(full));
-      const { out, rest } = takeSentences(full.slice(consumed), first);
+      // HD-Stimme bekommt nur ganze Sätze: halbe Sätze betont sie falsch (Satzmelodie fehlt)
+      const { out, rest } = takeSentences(full.slice(consumed), first && cfg.tts !== "zonos");
       consumed = full.length - rest.length;
       for (const s of out) { const t = speakable(s); if (t) say(t); }
       captionTail(speakable([hold, rest].filter(Boolean).join(" ")));
@@ -1129,7 +1152,7 @@ $("#typeForm").addEventListener("submit", (e) => {
 const dlg = $("#settings");
 const f = {
   provider: $("#provider"), key: $("#key"), model: $("#model"), base: $("#base"), tts: $("#tts"),
-  voice: $("#voice"), zvoice: $("#zvoice"), speed: $("#speed"), system: $("#system"),
+  voice: $("#voice"), zvoice: $("#zvoice"), vprofile: $("#vprofile"), speed: $("#speed"), system: $("#system"),
   fallback: $("#fallback"), search: $("#search"),
   stt: $("#stt"), emotion: $("#emotion"), ack: $("#ack"), backchannel: $("#backchannel"), autoMemory: $("#autoMemory"),
   memoryText: $("#memoryText"), memoryPrompt: $("#memoryPrompt"), searchPhrase: $("#searchPhrase"), effort: $("#effort"), temp: $("#temp"), memory: $("#memory"), silence: $("#silence"),
@@ -1159,6 +1182,8 @@ function openSettings() {
   f.silence.value = cfg.silence || 700;
   syncOuts();
   f.zvoice.value = cfg.zvoice;
+  f.vprofile.replaceChildren(...Object.entries(VOICE_PROFILES).map(([k, p]) => new Option(p.label, k)));
+  f.vprofile.value = VOICE_PROFILES[cfg.vprofile] ? cfg.vprofile : DEFAULT_PROFILE;
   $("#speedOut").textContent = `${cfg.speed.toFixed(2)}×`;
   syncProviderUi();
   dlg.showModal();
@@ -1208,6 +1233,7 @@ $("#settingsForm").addEventListener("submit", (e) => {
     tts: f.tts.value,
     voice: f.voice.value,
     zvoice: f.zvoice.value,
+    vprofile: f.vprofile.value,
     speed: +f.speed.value,
     system: f.system.value.trim() || DEFAULT_SYSTEM,
     search: f.search.checked,
@@ -1239,6 +1265,83 @@ function sleep(ms, signal) {
 
 renderMeta();
 renderChat();
+
+// ---------- Stimm-Labor: Klang-Varianten nebeneinander anhören ----------
+const LAB_TEXT = "Echt jetzt? Das hätte ich nicht gedacht! Aber pass auf, morgen wird es richtig warm, also nimm lieber was Leichtes mit.";
+const labDlg = $("#labDlg");
+const labCache = new Map();
+let labCtrl = null;
+async function labClip(key, text) {
+  const id = `${key}|${cfg.zvoice}|${cfg.speed}|${text}`;
+  if (!labCache.has(id)) {
+    labCache.set(id, (async () => {
+      const z = await getZonos();
+      const prof = VOICE_PROFILES[key];
+      const t0 = performance.now();
+      const sp = await zonosGenerate(z, text, labCtrl.signal, moodControls("neutral", prof), prof);
+      log(`Labor ${prof.label}: ${((performance.now() - t0) / 1000).toFixed(1)} s Rechenzeit`);
+      return wavUrl(trimSilence(sp.audio, sp.rate), sp.rate);
+    })());
+    labCache.get(id).catch(() => labCache.delete(id));
+  }
+  return labCache.get(id);
+}
+function labPlay(url) {
+  return new Promise((res) => {
+    player.onended = player.onerror = res;
+    player.src = url; player.playbackRate = 1; player.play().catch(res);
+  });
+}
+async function labRun(keys) {
+  if (!zonosReady) { $("#labList").prepend(Object.assign(document.createElement("p"), { className: "hint", textContent: "Die HD-Stimme ist noch nicht geladen – kurz warten." })); return; }
+  interrupt();
+  labCtrl ??= new AbortController();
+  const text = $("#labText").value.trim() || LAB_TEXT;
+  for (const key of keys) {
+    const btn = $(`#labList [data-k="${key}"] .play`);
+    btn.disabled = true; btn.textContent = "…";
+    try { const url = await labClip(key, text); btn.textContent = "♪"; await labPlay(url); }
+    catch (e) { log(`Labor-Fehler: ${e.message}`); }
+    btn.disabled = false; btn.textContent = "▶";
+    if (!labDlg.open) break;
+  }
+}
+function renderLab() {
+  const list = $("#labList");
+  list.replaceChildren();
+  const cur = VOICE_PROFILES[cfg.vprofile] ? cfg.vprofile : DEFAULT_PROFILE;
+  for (const [key, p] of Object.entries(VOICE_PROFILES)) {
+    const row = document.createElement("div");
+    row.className = "labrow" + (key === cur ? " current" : "");
+    row.dataset.k = key;
+    const play = document.createElement("button");
+    play.className = "play"; play.textContent = "▶"; play.setAttribute("aria-label", `${p.label} anhören`);
+    play.addEventListener("click", () => labRun([key]));
+    const lbl = document.createElement("div"); lbl.className = "lbl";
+    const t = document.createElement("span"); t.textContent = p.label;
+    const d = document.createElement("small"); d.textContent = p.note || "";
+    lbl.append(t, d);
+    const take = document.createElement("button");
+    take.className = "take"; take.textContent = key === cur ? "Aktiv" : "Nehmen";
+    take.addEventListener("click", () => {
+      cfg.vprofile = key; store.set("voice.cfg", cfg);
+      f.vprofile.value = key;
+      log(`Klang gewählt: ${p.label}`);
+      renderLab();
+    });
+    row.append(play, lbl, take);
+    list.append(row);
+  }
+}
+$("#openLab").addEventListener("click", () => {
+  $("#labText").value ||= LAB_TEXT;
+  cfg.zvoice = f.zvoice.value; cfg.speed = +f.speed.value;
+  renderLab();
+  labDlg.showModal();
+});
+$("#closeLab").addEventListener("click", () => labDlg.close());
+labDlg.addEventListener("close", () => { labCtrl?.abort(); labCtrl = null; player.pause(); });
+$("#labAll").addEventListener("click", () => labRun(Object.keys(VOICE_PROFILES)));
 
 // ---------- Chat-Liste ----------
 const chatDlg = $("#chatsDlg");
