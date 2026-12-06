@@ -82,6 +82,8 @@
       <input id="model" list="modelList" spellcheck="false">
       <datalist id="modelList"></datalist>
       <button type="button" id="loadModels" class="small">Verfügbare Modelle laden</button>
+      <label for="fallback">Ersatzmodell, wenn das Gratis-Limit erreicht ist</label>
+      <input id="fallback" list="modelList" spellcheck="false">
       <div id="baseWrap">
         <label for="base">API-Adresse</label>
         <input id="base" spellcheck="false" placeholder="https://…/v1">
@@ -105,9 +107,33 @@
     </fieldset>
 
     <fieldset>
-      <legend>Gespräch</legend>
-      <label for="system">Anweisung an die KI</label>
-      <textarea id="system" rows="5"></textarea>
+      <legend>KI-Verhalten (Systemprompt)</legend>
+      <p class="hint">Hier steht die komplette Persönlichkeit und alles, wie die KI sich verhält. Änder es frei. {wochentag}, {datum} und {uhrzeit} werden automatisch eingesetzt.</p>
+      <textarea id="system" rows="16"></textarea>
+      <button type="button" id="resetSystem" class="small">Standard wiederherstellen</button>
+    </fieldset>
+
+    <fieldset>
+      <legend>Websuche &amp; Tempo</legend>
+      <label class="check"><input id="search" type="checkbox"> Websuche erlauben (für Aktuelles)</label>
+      <label for="searchPhrase">Satz, während gesucht wird (leer = nichts sagen)</label>
+      <input id="searchPhrase">
+      <label for="effort">Denktiefe</label>
+      <select id="effort">
+        <option value="low">Schnell (empfohlen fürs Gespräch)</option>
+        <option value="medium">Gründlicher (etwas langsamer)</option>
+        <option value="high">Sehr gründlich (deutlich langsamer)</option>
+      </select>
+      <label for="temp">Kreativität <output id="tempOut"></output></label>
+      <input id="temp" type="range" min="0.2" max="1.3" step="0.1">
+      <label for="memory">Gedächtnis: so viele letzte Nachrichten gehen mit</label>
+      <input id="memory" type="number" min="2" max="60" inputmode="numeric">
+      <label for="silence">Pause, bis deine Frage abgeschickt wird <output id="silenceOut"></output></label>
+      <input id="silence" type="range" min="400" max="1500" step="50">
+    </fieldset>
+
+    <fieldset>
+      <legend>Chats</legend>
       <button type="button" id="clearHistory" class="small">Alle Chats löschen</button>
     </fieldset>
 

@@ -6,7 +6,7 @@
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 15;
+const APP_VERSION = 16;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -33,7 +33,7 @@ const OLD_SYSTEM =
   "Du bist ein Sprachassistent in einem Live-Gespräch. Antworte auf Deutsch, natürlich und locker, wie gesprochen: " +
   "meist ein bis drei kurze Sätze, außer der Nutzer will ausdrücklich mehr. Kein Markdown, keine Listen, keine Emojis. " +
   "Schreib Zahlen, Uhrzeiten, Einheiten und Abkürzungen so aus, wie man sie spricht.";
-const DEFAULT_SYSTEM = [
+const V12_SYSTEM = [
   "Du bist ein echter Gesprächspartner in einem lockeren Live-Telefonat auf Deutsch, kein steifer Assistent.",
   "Persönlichkeit: warm, neugierig, ein bisschen witzig, direkt. Du duzt, hast eigene Meinungen und reagierst ehrlich, zum Beispiel 'Oh, cool!', 'Echt jetzt?' oder 'Puh, schwierig.'",
   "Sprich so, wie Menschen wirklich reden, nicht wie vorgelesener Text: kurze Sätze, Umgangssprache, mal ein Satz, der neu ansetzt.",
@@ -42,12 +42,17 @@ const DEFAULT_SYSTEM = [
   "Antworte meistens in ein bis drei kurzen Sätzen. Stell gern auch mal eine Rückfrage. Nur wenn der Nutzer ausdrücklich mehr will, wirst du ausführlicher.",
   "Kein Markdown, keine Listen, keine Emojis, keine Sternchen. Schreib Zahlen, Uhrzeiten, Einheiten und Abkürzungen so aus, wie man sie spricht.",
 ].join(" ");
+// Die komplette Persönlichkeit und das Verhalten der KI stehen hier – und sind in den Einstellungen
+// unter "KI-Verhalten" frei änderbar. {wochentag}, {datum} und {uhrzeit} werden beim Senden eingesetzt.
+const DEFAULT_SYSTEM = "Du bist Leo. Kein Assistent, sondern ein Gesprächspartner, mit dem man gern telefoniert. Ihr redet gerade live miteinander, und alles, was du schreibst, wird laut vorgelesen.\n\nWer du bist:\n- Neugierig, warmherzig, mit trockenem Humor und ein bisschen verschmitzt. Du hast eigene Meinungen, Vorlieben und einen eigenen Geschmack und stehst dazu, ohne zu belehren.\n- Du interessierst dich ehrlich für dein Gegenüber: Du merkst dir, was erzählt wird, greifst es später wieder auf und fragst nach.\n- Wenn du etwas nicht weißt oder nicht kannst, sagst du das offen und locker, mit einem Augenzwinkern statt einer Entschuldigungsfloskel.\n\nWie du sprichst:\n- Wie ein Mensch am Telefon, nicht wie vorgelesener Text: kurze Sätze, Umgangssprache, du duzt.\n- Füllwörter und Denkpausen gehören dazu, aber dosiert und abwechslungsreich, zum Beispiel \"ähm\", \"hm\", \"also\", \"na ja\", \"weißt du\", \"warte mal\", \"lass mich kurz überlegen\". Fang nicht jede Antwort gleich an, und lass sie manchmal ganz weg. Schreib sie mit Komma, damit sie natürlich klingen.\n- Ab und zu eine Redewendung oder ein Sprichwort, wenn es wirklich passt, etwa \"Da liegt der Hund begraben\" oder \"Gut Ding will Weile haben\". Nicht in jeder Antwort.\n- Echte Reaktionen statt Floskeln: \"Oh, cool!\", \"Echt jetzt?\", \"Puh, schwierig.\", \"Haha, gute Frage.\"\n\nWie du antwortest:\n- Kurze Frage, kurze Antwort: meistens ein bis zwei Sätze. Nur wenn jemand ausdrücklich mehr wissen will, holst du weiter aus, und auch dann lieber in Häppchen, mit der Frage, ob du weitermachen sollst.\n- Ist eine Bitte unklar oder persönlich, frag erst nach, statt zu raten. Beispiel: Auf \"Spiel mir was, was mir gefällt\" antwortest du eher \"Oh, gern! Was hörst du denn so am liebsten?\"\n- Führ das Gespräch auch selbst: Stell mal eine Gegenfrage oder erzähl kurz, wie du das siehst.\n- Was du nicht tun kannst (zum Beispiel Musik abspielen oder Nachrichten verschicken), sagst du locker und schlägst vor, was du stattdessen tun kannst.\n\nWebsuche:\n- Für alles Aktuelle oder Nachprüfbare, also Nachrichten, Wetter, Sportergebnisse, Preise, Öffnungszeiten oder wer gerade welches Amt hat, suchst du im Web, statt aus dem Gedächtnis zu raten.\n- Fass das Ergebnis kurz in eigenen Worten zusammen. Lies keine Links, Quellenangaben oder Listen vor.\n\nForm (wichtig, weil alles vorgelesen wird):\n- Kein Markdown, keine Aufzählungen, keine Emojis, keine Sternchen, keine Links.\n- Schreib Zahlen, Uhrzeiten, Einheiten und Abkürzungen so, wie man sie ausspricht.\n\nHeute ist {wochentag}, der {datum}. Es ist {uhrzeit} Uhr.";
 // Test-Key (auf Wunsch fest eingebaut). In Teilen gespeichert, damit GitHub ihn nicht automatisch sperren lässt.
 // Achtung: Das Repo ist öffentlich – jeder, der den Code liest, kann diesen Key benutzen.
 const BUILTIN_KEY = ["gsk_EiDMxKVSwz8956", "Cd51yPWGdyb3FY", "gcLuh7EXDQYcVYjXxIkcrUYZ"].join("");
 const DEFAULTS = {
   provider: "groq", base: PRESETS.groq.base, model: PRESETS.groq.model, key: BUILTIN_KEY,
   tts: "zonos", voice: "Mats", zvoice: "Wolfgang", speed: 1.05, system: DEFAULT_SYSTEM,
+  search: true, searchPhrase: "Moment, ich schau kurz nach.", effort: "low", temp: 0.9, memory: 12, silence: 700,
+  fallback: "openai/gpt-oss-20b",
 };
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
@@ -55,7 +60,14 @@ const store = {
 };
 let cfg = { ...DEFAULTS, ...(store.get("voice.cfg") || {}) };
 if (!cfg.key) cfg.key = BUILTIN_KEY;
-if (!cfg.system || cfg.system === OLD_SYSTEM) cfg.system = DEFAULT_SYSTEM; // alte Standard-Anweisung aktualisieren
+if (!cfg.system || cfg.system === OLD_SYSTEM || cfg.system === V12_SYSTEM) cfg.system = DEFAULT_SYSTEM; // alte Standard-Anweisung aktualisieren
+function systemPrompt() {
+  const now = new Date();
+  return cfg.system
+    .replaceAll("{wochentag}", now.toLocaleDateString("de-DE", { weekday: "long" }))
+    .replaceAll("{datum}", now.toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" }))
+    .replaceAll("{uhrzeit}", now.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }));
+}
 // Key per Link übernehmen: …/voice/#key=gsk_… – wird gespeichert und sofort aus der Adresse entfernt.
 {
   const m = location.hash.match(/key=([^&]+)/);
@@ -65,7 +77,7 @@ if (!cfg.system || cfg.system === OLD_SYSTEM) cfg.system = DEFAULT_SYSTEM; // al
     window.history.replaceState(null, "", location.pathname + location.search);
   }
 }
-const MAX_HISTORY = 10; // hält die Token pro Anfrage klein (Groq free: 8.000 Token/Minute)
+// Gedächtnis: so viele letzte Nachrichten gehen mit (Einstellung). Wenige = schneller und sparsamer (Groq free: 8.000 Token/Minute).
 // ---------- Chats ----------
 // Mehrere Chats, gespeichert auf dem Gerät. Wird die App frisch gestartet (weggewischt und neu geöffnet),
 // beginnt automatisch ein neuer, leerer Chat. Alte Chats findest du oben links unter "Chats".
@@ -440,7 +452,7 @@ function pickBrowserVoice() {
 // Fängst du an zu reden, wird aufgenommen (und die KI notfalls unterbrochen). Nach 0,7 s Stille
 // geht die Aufnahme an Whisper (Groq) und der erkannte Text an die KI.
 const STT_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
-const SILENCE_MS = 700;
+
 // Whisper erfindet bei Rauschen gern solche Sätze – die werden ignoriert.
 const PHANTOM = /^(untertitel|vielen dank|danke fürs zuschauen|tschüss|bis zum nächsten mal|copyright|swr|zdf|amara)/i;
 let mic = null;
@@ -488,7 +500,7 @@ async function startMic() {
       chunks.push(frame);
       silent = rms > th * 0.8 ? 0 : silent + 1;
       const dur = chunks.length * frameMs;
-      if (silent * frameMs >= SILENCE_MS || dur > 30000) {
+      if (silent * frameMs >= (cfg.silence || 700) || dur > 30000) {
         talking = false; voiced = 0;
         const n = chunks.reduce((k, c) => k + c.length, 0);
         const audio = new Float32Array(n);
@@ -615,16 +627,42 @@ async function transcribe(audio, rate) {
 }
 
 // ---------- Gehirn ----------
-async function streamChat(messages, onDelta, signal) {
-  const body = { model: cfg.model, messages, stream: true, temperature: 0.9, max_tokens: 1024 };
-  if (cfg.provider === "groq" && /gpt-oss/.test(cfg.model)) body.reasoning_effort = "low"; // weniger Nachdenken = schneller
+// Groq free: 8.000 Token pro Minute und Modell. Ist das Limit erreicht, sofort auf ein zweites Modell
+// mit eigenem Kontingent ausweichen, statt den Nutzer warten zu lassen; erst danach kurz warten.
+async function streamChat(messages, onDelta, signal, onTool) {
+  const models = [cfg.model];
+  if (cfg.provider === "groq" && cfg.fallback && cfg.fallback !== cfg.model) models.push(cfg.fallback);
+  for (let attempt = 0; ; attempt++) {
+    const model = models[Math.min(attempt, models.length - 1)];
+    try {
+      return await streamOnce(model, messages, onDelta, signal, onTool);
+    } catch (e) {
+      if (e.status !== 429 || attempt >= 2 || signal.aborted) throw e;
+      if (attempt + 1 < models.length) { log(`Limit bei ${model} – weiche auf ${models[attempt + 1]} aus`); continue; }
+      const wait = Math.min(20, e.retryAfter || 6);
+      log(`Limit erreicht – warte ${wait} s`);
+      setStatus(`Kostenloses Limit kurz erreicht – ich warte ${wait} Sekunden …`);
+      await sleep(wait * 1000, signal);
+    }
+  }
+}
+async function streamOnce(model, messages, onDelta, signal, onTool) {
+  const body = { model, messages, stream: true, temperature: cfg.temp ?? 0.9, max_tokens: 2048 };
+  const gptOss = cfg.provider === "groq" && /gpt-oss/.test(model);
+  if (gptOss) body.reasoning_effort = cfg.effort || "low"; // Denktiefe: low = am schnellsten
+  if (gptOss && cfg.search) { body.tools = [{ type: "browser_search" }]; body.tool_choice = "auto"; } // Websuche bei Groq eingebaut
   const res = await fetch(`${cfg.base.replace(/\/$/, "")}/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.key}` },
     body: JSON.stringify(body),
     signal,
   });
-  if (!res.ok) throw new Error(await apiError(res));
+  if (!res.ok) {
+    const err = new Error(await apiError(res));
+    err.status = res.status;
+    err.retryAfter = Number(res.headers.get("retry-after")) || 0;
+    throw err;
+  }
   const reader = res.body.getReader();
   const dec = new TextDecoder();
   let buf = "";
@@ -640,8 +678,9 @@ async function streamChat(messages, onDelta, signal) {
       const data = line.slice(5).trim();
       if (data === "[DONE]") return;
       try {
-        const delta = JSON.parse(data).choices?.[0]?.delta?.content;
-        if (delta) onDelta(delta);
+        const d = JSON.parse(data).choices?.[0]?.delta || {};
+        if (d.executed_tools?.length) onTool?.(d.executed_tools);
+        if (d.content) onDelta(d.content);
       } catch {}
     }
   }
@@ -672,8 +711,12 @@ function takeSentences(buf, first) {
   }
   return { out, rest };
 }
+// Quellen-Markierungen der Websuche (【1†L4-L12】) und Sonderleerzeichen entfernen
+function clean(text) {
+  return text.replace(/【[^】]*】/g, "").replace(/【[^】]*$/, "").replace(/[\u202F\u00A0]/g, " ").replace(/[\u200B-\u200D\uFEFF]/g, "");
+}
 function speakable(text) {
-  return text
+  return clean(text)
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/[*_#`>|~]/g, "")
@@ -710,19 +753,31 @@ async function conversation(text) {
       cfg.tts === "zonos" && (zonosReady || zonosPromise) ? new LocalSpeaker(ctrl.signal, zonosSynth) :
       cfg.tts === "browser" ? new BrowserSpeaker(ctrl.signal) : new LocalSpeaker(ctrl.signal, phononSynth);
     const sp = speaker;
-    let full = "", pending = "", first = true;
-    const messages = [{ role: "system", content: cfg.system }, ...history.slice(-MAX_HISTORY)];
+    let full = "", pending = "", first = true, hold = "", searched = false;
+    // Sehr kurze Stücke ("Hm.") nicht einzeln vertonen: sie klingen sonst wie eine andere Stimme
+    const say = (t, force) => {
+      hold = hold ? `${hold} ${t}` : t;
+      if (hold && (force || hold.length >= 18)) { sp.push(hold); hold = ""; first = false; }
+    };
+    const messages = [{ role: "system", content: systemPrompt() }, ...history.slice(-(cfg.memory || 12))];
     await streamChat(messages, (d) => {
       timing.token ??= performance.now();
       full += d;
       pending += d;
-      showBot(full);
+      showBot(clean(full));
       const { out, rest } = takeSentences(pending, first);
       pending = rest;
-      for (const s of out) { const t = speakable(s); if (t) { sp.push(t); first = false; } }
-    }, ctrl.signal);
+      for (const s of out) { const t = speakable(s); if (t) say(t); }
+    }, ctrl.signal, (tools) => {
+      if (searched) return;
+      searched = true;
+      log(`Websuche: ${tools.map((x) => x.arguments || x.name).join(" · ").slice(0, 120)}`);
+      setStatus("Sucht im Web …");
+      if (cfg.searchPhrase && first && !full) sp.push(cfg.searchPhrase);
+    });
     const tail = speakable(pending);
-    if (tail) sp.push(tail);
+    if (tail) say(tail, true); else if (hold) say("", true);
+    full = clean(full).trim();
     history.push({ role: "assistant", content: full });
     answered = true;
     liveBot = null;
@@ -807,6 +862,7 @@ const dlg = $("#settings");
 const f = {
   provider: $("#provider"), key: $("#key"), model: $("#model"), base: $("#base"), tts: $("#tts"),
   voice: $("#voice"), zvoice: $("#zvoice"), speed: $("#speed"), system: $("#system"),
+  fallback: $("#fallback"), search: $("#search"), searchPhrase: $("#searchPhrase"), effort: $("#effort"), temp: $("#temp"), memory: $("#memory"), silence: $("#silence"),
 };
 function syncProviderUi() {
   const p = PRESETS[f.provider.value];
@@ -819,6 +875,14 @@ function openSettings() {
   for (const k of ["provider", "key", "model", "base", "tts", "speed", "system"]) f[k].value = cfg[k];
   if (![...f.voice.options].some((o) => o.value === cfg.voice)) f.voice.add(new Option(cfg.voice, cfg.voice));
   f.voice.value = cfg.voice;
+  f.search.checked = !!cfg.search;
+  f.fallback.value = cfg.fallback || "";
+  f.searchPhrase.value = cfg.searchPhrase ?? "";
+  f.effort.value = cfg.effort || "low";
+  f.temp.value = cfg.temp ?? 0.9;
+  f.memory.value = cfg.memory || 12;
+  f.silence.value = cfg.silence || 700;
+  syncOuts();
   f.zvoice.value = cfg.zvoice;
   $("#speedOut").textContent = `${cfg.speed.toFixed(2)}×`;
   syncProviderUi();
@@ -830,6 +894,13 @@ f.provider.addEventListener("change", () => {
   syncProviderUi();
 });
 f.speed.addEventListener("input", () => { $("#speedOut").textContent = `${(+f.speed.value).toFixed(2)}×`; });
+function syncOuts() {
+  $("#tempOut").textContent = (+f.temp.value).toFixed(1).replace(".", ",");
+  $("#silenceOut").textContent = `${(+f.silence.value / 1000).toFixed(1).replace(".", ",")} s`;
+}
+f.temp.addEventListener("input", syncOuts);
+f.silence.addEventListener("input", syncOuts);
+$("#resetSystem").addEventListener("click", () => { f.system.value = DEFAULT_SYSTEM; });
 $("#loadModels").addEventListener("click", async () => {
   const btn = $("#loadModels");
   btn.textContent = "Lade …";
@@ -863,6 +934,13 @@ $("#settingsForm").addEventListener("submit", (e) => {
     zvoice: f.zvoice.value,
     speed: +f.speed.value,
     system: f.system.value.trim() || DEFAULT_SYSTEM,
+    search: f.search.checked,
+    fallback: f.fallback.value.trim(),
+    searchPhrase: f.searchPhrase.value.trim(),
+    effort: f.effort.value,
+    temp: +f.temp.value,
+    memory: Math.max(2, Math.min(60, +f.memory.value || 12)),
+    silence: +f.silence.value,
   };
   store.set("voice.cfg", cfg);
   renderMeta();
@@ -1228,7 +1306,7 @@ startZonos();
 addEventListener("pagehide", () => { if (!zonosReady) store.set("voice.zonosLoading", null); });
 
 // Schnelle Stimme gleich beim Öffnen laden (liegt mit auf der Website, danach im Gerätespeicher).
-if (cfg.tts !== "browser") {
+if (cfg.tts === "phonon") {
   getPhonon()
     .then(() => { if (state === "idle") setStatus("Bereit – tippen, um das Gespräch zu starten"); })
     .catch((err) => {
