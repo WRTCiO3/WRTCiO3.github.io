@@ -6,7 +6,7 @@
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 8;
+const APP_VERSION = 9;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -86,7 +86,8 @@ function showBot(text) {
 }
 function renderMeta() {
   const voice =
-    cfg.tts === "zonos" && zonosReady ? `ZONOS3 HD · ${cfg.zvoice}` :
+    cfg.tts === "zonos" && zonosReady && zonosWarm ? `ZONOS3 HD · ${cfg.zvoice}` :
+    cfg.tts === "zonos" && zonosReady ? "HD-Stimme wärmt sich auf · bis dahin Phonon" :
     cfg.tts === "zonos" ? `HD-Stimme lädt${zonosPct ? ` (${zonosPct})` : ""} · bis dahin Phonon` :
     cfg.tts === "phonon" ? `Phonon · ${cfg.voice}${voiceBackend ? ` (${voiceBackend})` : ""}` : "Browser-Stimme";
   ui.meta.textContent = `${cfg.model || "kein Modell"} · ${voice}`;
@@ -234,6 +235,7 @@ const phononSynth = async (text, signal) => {
 // Gewichte direkt aus dem Hugging-Face-Repo (Apache 2.0), danach im Gerätespeicher.
 const ZONOS_BASE = "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/web/";
 const ZONOS_VOICES = { Wolfgang: "Wolfgang de M 1", Liesel: "Liesel de F 1" };
+let zonosWarm = false;
 let zonosPromise, zonosReady = false, zonosPct = "", zonosSpeakers = {};
 function getZonos() {
   zonosPromise ??= (async () => {
@@ -268,14 +270,15 @@ function getZonos() {
     }
     if (!Object.keys(zonosSpeakers).length) throw new Error("Keine deutschen HD-Stimmen gefunden");
     const z = { localFetch };
-    setPhase("Probelauf: erster Satz wird erzeugt …");
+    clearInterval(phaseTimer);
+    // Probelauf im Hintergrund: die App ist schon benutzbar (bis dahin antwortet die schnelle Stimme)
     const w0 = performance.now();
-    const warm = await zonosGenerate(z, "Hallo, ich bin bereit.").catch((e) => { log(`Probelauf-Fehler: ${e.message}`); return null; });
-    if (warm) {
+    zonosGenerate(z, "Hallo, ich bin bereit.").then((warm) => {
       const secs = (performance.now() - w0) / 1000, audio = warm.audio.length / warm.rate;
       log(`Probelauf: ${secs.toFixed(1)} s Rechenzeit für ${audio.toFixed(1)} s Sprache (${(audio / secs).toFixed(1)}× Echtzeit)`);
-    }
-    clearInterval(phaseTimer);
+      zonosWarm = true;
+      renderMeta();
+    }).catch((e) => log(`Probelauf-Fehler: ${e.message}`));
     store.set("voice.zonosLoading", null);
     store.set("voice.zonosDownloaded", true);
     zonosReady = true;
@@ -562,7 +565,7 @@ async function conversation(text) {
     setState("thinking");
     showBot("");
     speaker =
-      cfg.tts === "zonos" && zonosReady ? new LocalSpeaker(ctrl.signal, zonosSynth) :
+      cfg.tts === "zonos" && zonosReady && zonosWarm ? new LocalSpeaker(ctrl.signal, zonosSynth) :
       cfg.tts === "browser" ? new BrowserSpeaker(ctrl.signal) : new LocalSpeaker(ctrl.signal, phononSynth);
     const sp = speaker;
     let full = "", pending = "", first = true;
@@ -779,7 +782,21 @@ function updateLoader(p) {
   }
   ld.bytes.textContent = `${bytesText(p.loaded)} von ${bytesText(p.total)}`;
 }
+async function deviceCheck() {
+  try {
+    const a = await navigator.gpu?.requestAdapter?.();
+    if (!a) return "Grafikchip: kein WebGPU – die HD-Stimme geht auf diesem Gerät nicht.";
+    const L = a.limits, i = a.info || {};
+    const big = Math.min(L.maxBufferSize, L.maxStorageBufferBindingSize);
+    const verdict = big >= 1e9 ? "reicht locker" : big >= 256e6 ? "reicht" : "knapp";
+    const t = `Grafikchip: ${[i.vendor, i.architecture].filter(Boolean).join(" ") || "unbekannt"} · größter Block ${bytesText(big)} (${verdict})` +
+      (navigator.deviceMemory ? ` · RAM ${navigator.deviceMemory} GB` : "");
+    log(t + ` · Puffer ${bytesText(L.maxBufferSize)}, Bindung ${bytesText(L.maxStorageBufferBindingSize)}, Workgroup ${L.maxComputeWorkgroupStorageSize} B`);
+    return t;
+  } catch (e) { return `Grafikchip: Prüfung fehlgeschlagen (${e.message})`; }
+}
 async function showStorage() {
+  deviceCheck().then((t) => { if (!ld.storage.textContent.includes("Grafikchip")) ld.storage.textContent = `${t}\n${ld.storage.textContent}`; });
   try {
     const persisted = await navigator.storage?.persisted?.();
     const est = await navigator.storage?.estimate?.();
