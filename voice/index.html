@@ -107,14 +107,18 @@
 
 <div id="loader" class="loader" hidden>
   <div class="loader-card">
-    <h2>HD-Stimme wird geladen</h2>
-    <p id="ldPhase" class="phase">Download startet …</p>
-    <div class="track"><i id="ldBar"></i></div>
-    <div class="ldrow"><strong id="ldPct">0 %</strong><span id="ldBytes"></span></div>
-    <p id="ldSpeed" class="hint"></p>
-    <p id="ldHint" class="hint">Einmalig etwa 1 GB, am besten im WLAN. Danach bleibt die Stimme auf dem Handy und startet in Sekunden.</p>
+    <h2 id="ldTitle">HD-Stimme herunterladen</h2>
+    <p id="ldPhase" class="phase">Einmalig etwa 1 GB, am besten im WLAN. Danach bleibt die Stimme auf dem Handy gespeichert und startet beim nächsten Öffnen aus dem Speicher.</p>
+    <div id="ldProgress" hidden>
+      <div class="track"><i id="ldBar"></i></div>
+      <div class="ldrow"><strong id="ldPct">0 %</strong><span id="ldBytes"></span></div>
+      <p id="ldSpeed" class="hint"></p>
+    </div>
+    <p id="ldStorage" class="hint"></p>
     <p id="ldError" class="lderr" hidden></p>
-    <button id="ldSkip" class="primary" hidden>Mit der schnellen Stimme weiter</button>
+    <pre id="ldLog" class="debug" hidden></pre>
+    <button id="ldStart" class="primary big">Download starten</button>
+    <button id="ldSkip" class="link">Erstmal ohne HD-Stimme weiter</button>
     <p id="ldVer" class="hint"></p>
   </div>
 </div>

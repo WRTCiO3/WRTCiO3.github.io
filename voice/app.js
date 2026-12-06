@@ -6,7 +6,7 @@
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 4;
+const APP_VERSION = 5;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -236,11 +236,22 @@ let zonosPromise, zonosReady = false, zonosPct = "", zonosSpeakers = {};
 function getZonos() {
   zonosPromise ??= (async () => {
     const adapter = await navigator.gpu?.requestAdapter?.().catch(() => null);
-    if (!adapter) throw new Error("Kein WebGPU – HD-Stimme geht hier nicht");
+    if (!adapter) throw new Error("Dieses Gerät hat kein WebGPU – die HD-Stimme geht hier nicht");
+    const info = adapter.info || {};
+    log(`WebGPU: ${info.vendor || "?"} ${info.architecture || ""} · max. Puffer ${bytesText(adapter.limits.maxBufferSize)}`);
+    log("Prüfe Verbindung zu Hugging Face …");
+    const probe = await fetch(ZONOS_BASE + "voices/voices.json").catch((e) => ({ ok: false, status: e.message }));
+    log(`Verbindung: ${probe.ok ? "ok" : `Fehler ${probe.status}`}`);
+    if (!probe.ok) throw new Error(`Keine Verbindung zum Modell-Server (${probe.status})`);
+    ld.phase.textContent = "Starte die Stimme …";
     const { engine, localFetch } = await import("./vendor/zonos/engine.js");
+    engine.onFatal?.((m) => { log(`HD-Engine Fehler: ${m}`); loaderFailed(`Fehler in der Stimme: ${m}`); });
+    log("HD-Engine startet, warte auf Fortschritt …");
+    let firstProgress = true;
     const fmt = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`);
     await engine.init((p) => {
       zonosPct = p.total ? `${fmt(p.loaded)} von ${fmt(p.total)}` : "";
+      if (firstProgress) { firstProgress = false; log(`Erster Fortschritt: ${fmt(p.loaded)} von ${fmt(p.total || 0)}`); }
       updateLoader(p);
       // Download fertig, jetzt kommt das Laden in den Grafikspeicher: stürzt die Seite hier ab,
       // ist das Handy zu schwach – das merken wir uns für den nächsten Start.
@@ -256,7 +267,9 @@ function getZonos() {
     const z = { localFetch };
     await zonosGenerate(z, "Hallo.").catch(() => {}); // aufwärmen
     store.set("voice.zonosLoading", null);
+    store.set("voice.zonosDownloaded", true);
     zonosReady = true;
+    clearInterval(ldWatch);
     $("#loader").hidden = true;
     log(`HD-Stimme bereit (${Object.keys(zonosSpeakers).join(", ")})`);
     renderMeta();
@@ -712,12 +725,18 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catc
 navigator.storage?.persist?.().catch(() => {});
 
 // ---------- Download-Bildschirm ----------
-const ld = { el: $("#loader"), phase: $("#ldPhase"), bar: $("#ldBar"), pct: $("#ldPct"), bytes: $("#ldBytes"), speed: $("#ldSpeed"), err: $("#ldError"), skip: $("#ldSkip") };
-let ldStart = 0, ldFetched0 = 0;
+const ld = {
+  el: $("#loader"), title: $("#ldTitle"), phase: $("#ldPhase"), prog: $("#ldProgress"), bar: $("#ldBar"), pct: $("#ldPct"),
+  bytes: $("#ldBytes"), speed: $("#ldSpeed"), storage: $("#ldStorage"), err: $("#ldError"), log: $("#ldLog"),
+  start: $("#ldStart"), skip: $("#ldSkip"),
+};
+let ldStart = 0, ldFetched0 = 0, ldLastProgress = 0, ldWatch = 0;
 function bytesText(n) { return n >= 1e9 ? `${(n / 1e9).toFixed(2).replace(".", ",")} GB` : `${Math.round(n / 1e6)} MB`; }
 function updateLoader(p) {
+  ldLastProgress = performance.now();
   if (!p.total) return;
   const pct = Math.min(100, (100 * p.loaded) / p.total);
+  ld.prog.hidden = false;
   if (pct >= 100) {
     ld.phase.textContent = "Download fertig – die Stimme wird eingerichtet. Das dauert einen Moment …";
     ld.bar.parentElement.classList.add("busy");
@@ -737,21 +756,72 @@ function updateLoader(p) {
   }
   ld.bytes.textContent = `${bytesText(p.loaded)} von ${bytesText(p.total)}`;
 }
-function showLoader() {
+async function showStorage() {
+  try {
+    const persisted = await navigator.storage?.persisted?.();
+    const est = await navigator.storage?.estimate?.();
+    const free = est ? est.quota - est.usage : 0;
+    ld.storage.textContent = [
+      est ? `Platz für die App: ${bytesText(free)}` : "",
+      persisted ? "Dauerhaft gespeichert: ja" : "Dauerhaft gespeichert: vom Browser noch nicht bestätigt",
+    ].filter(Boolean).join(" · ");
+    if (est && free < 1.3e9) ld.storage.textContent += " – möglicherweise zu wenig Platz für 1 GB.";
+  } catch {}
+}
+function loaderAsk() {
   ld.el.hidden = false;
-  ld.err.hidden = true;
-  ld.skip.hidden = true;
+  ld.title.textContent = "HD-Stimme herunterladen";
+  ld.prog.hidden = true; ld.err.hidden = true; ld.log.hidden = true;
+  ld.start.hidden = false; ld.start.textContent = "Download starten";
+  ld.skip.hidden = false;
+  showStorage();
+}
+function loaderLoading(fromCache) {
+  ld.el.hidden = false;
+  ld.title.textContent = fromCache ? "HD-Stimme wird gestartet" : "HD-Stimme wird geladen";
+  ld.phase.textContent = fromCache ? "Wird aus dem Speicher geladen …" : "Verbinde …";
+  ld.err.hidden = true; ld.log.hidden = true; ld.start.hidden = true; ld.skip.hidden = true;
   ld.bar.parentElement.classList.remove("busy");
+  ldLastProgress = performance.now();
+  clearInterval(ldWatch);
+  // Wächter: kommt 45 s lang kein Fortschritt, Fehler anzeigen statt ewig bei 0 % zu stehen
+  ldWatch = setInterval(() => {
+    if (zonosReady) { clearInterval(ldWatch); return; }
+    const still = (performance.now() - ldLastProgress) / 1000;
+    if (still > 45 && !ld.bar.parentElement.classList.contains("busy")) loaderFailed("Der Download kommt nicht in Gang (45 Sekunden ohne Fortschritt).");
+    else if (still > 240) loaderFailed("Das Einrichten dauert ungewöhnlich lange – dein Handy schafft das Modell vielleicht nicht.");
+  }, 3000);
+  showStorage();
 }
 function loaderFailed(msg) {
+  clearInterval(ldWatch);
   ld.el.hidden = false;
+  ld.title.textContent = "HD-Stimme: Problem";
   ld.phase.textContent = "Das hat nicht geklappt.";
   ld.bar.parentElement.classList.remove("busy");
   ld.err.hidden = false;
   ld.err.textContent = msg;
+  ld.log.hidden = false;
+  ld.log.textContent = logLines.slice(-12).join("\n");
+  ld.start.hidden = false; ld.start.textContent = "Nochmal versuchen";
   ld.skip.hidden = false;
 }
-ld.skip.addEventListener("click", () => { ld.el.hidden = true; });
+ld.start.addEventListener("click", () => {
+  if (ld.start.textContent === "Nochmal versuchen") { location.reload(); return; }
+  navigator.storage?.persist?.().then((ok) => log(`Fester Speicher: ${ok ? "ja" : "nein"}`)).catch(() => {});
+  loaderLoading(false);
+  getZonos().catch((e) => loaderFailed(e.message));
+});
+ld.skip.addEventListener("click", () => { clearInterval(ldWatch); ld.el.hidden = true; });
+async function zonosCached() {
+  try {
+    if (store.get("voice.zonosDownloaded")) return true;
+    for (const name of await caches.keys()) {
+      if (name.startsWith("zonos3-web-models") && (await (await caches.open(name)).keys()).length > 3) return true;
+    }
+  } catch {}
+  return false;
+}
 
 // HD-Stimme im Hintergrund laden. Ist die Seite beim letzten Laden abgestürzt (zu wenig Speicher),
 // bleibt es bei Phonon.
@@ -766,12 +836,12 @@ function startZonos() {
     store.set("voice.zonosLoading", null);
     return;
   }
-  if (!zonosReady) showLoader();
-  getZonos().catch((e) => {
-    cfg.tts = "phonon";
-    renderMeta();
-    setStatus(`HD-Stimme geht hier nicht (${e.message}) – ich nutze Phonon.`, true);
-    loaderFailed(`${e.message}. Du kannst mit der schnellen Stimme (Phonon) weitermachen.`);
+  if (zonosReady || zonosPromise) return;
+  zonosCached().then((cached) => {
+    if (!cached) { loaderAsk(); return; }
+    log("HD-Stimme liegt schon auf dem Gerät – starte aus dem Speicher");
+    loaderLoading(true);
+    getZonos().catch((e) => loaderFailed(e.message));
   });
 }
 startZonos();

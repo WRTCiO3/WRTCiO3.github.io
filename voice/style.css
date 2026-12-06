@@ -120,3 +120,4 @@ a.hint { color: var(--accent); }
 .ldrow strong { font-size: 40px; letter-spacing: -0.02em; }
 .ldrow span { color: var(--soft); white-space: nowrap; }
 .lderr { margin: 0; color: var(--danger); }
+.big { padding: 16px 20px; font-size: 18px; }
