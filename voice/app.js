@@ -1,11 +1,12 @@
 // Voice – Grundgerüst
-// Ohren: Web Speech API (Fallback: Whisper über Groq) · Gehirn: OpenAI-kompatible API
+// Ohren: Mikro läuft durchgehend, eigene Spracherkennung (wann redest du?) + Whisper über Groq
+// Gehirn: OpenAI-kompatible API
 // Mund: Phonon (lokal im Browser) oder Browser-Stimme. Antworten werden satzweise gestreamt und vorgelesen.
 
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 1;
+const APP_VERSION = 2;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -35,7 +36,7 @@ const DEFAULT_SYSTEM =
 const BUILTIN_KEY = ["gsk_EiDMxKVSwz8956", "Cd51yPWGdyb3FY", "gcLuh7EXDQYcVYjXxIkcrUYZ"].join("");
 const DEFAULTS = {
   provider: "groq", base: PRESETS.groq.base, model: PRESETS.groq.model, key: BUILTIN_KEY,
-  tts: "phonon", voice: "Mats", speed: 1.05, autoListen: true, system: DEFAULT_SYSTEM,
+  tts: "phonon", voice: "Mats", speed: 1.05, system: DEFAULT_SYSTEM,
 };
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
@@ -65,7 +66,7 @@ function setState(s, text) {
   state = s;
   document.body.dataset.state = s;
   ui.end.hidden = s === "idle";
-  const labels = { idle: "Tippen und losreden", listening: "Ich höre zu …", thinking: "Denke nach …", speaking: "Tippen zum Unterbrechen" };
+  const labels = { idle: "Tippen, um das Gespräch zu starten", listening: "Ich höre zu – einfach reden", thinking: "Denke nach …", speaking: "Sprich einfach dazwischen, um mich zu unterbrechen" };
   setStatus(text ?? labels[s]);
 }
 function setStatus(text, isError = false) {
@@ -99,7 +100,8 @@ function unlockAudio() {
   // iOS: Browser-Sprachausgabe muss einmal direkt aus einem Tippen starten
   if (cfg.tts === "browser" && "speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance(""));
 }
-function wavUrl(samples, rate) {
+function wavUrl(samples, rate) { return URL.createObjectURL(wavBlob(samples, rate)); }
+function wavBlob(samples, rate) {
   const buf = new ArrayBuffer(44 + samples.length * 2);
   const v = new DataView(buf);
   const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
@@ -108,7 +110,7 @@ function wavUrl(samples, rate) {
   v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
   str(36, "data"); v.setUint32(40, samples.length * 2, true);
   for (let i = 0; i < samples.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, samples[i])) * 0x7fff, true);
-  return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+  return new Blob([buf], { type: "audio/wav" });
 }
 
 // Phonon: deutsches 40M-Modell, läuft per WebGPU (sonst CPU) komplett im Browser.
@@ -247,69 +249,138 @@ function pickBrowserVoice() {
   return vs.find((v) => /natural|neural|premium|enhanced|google/i.test(v.name)) || vs[0] || null;
 }
 
-// ---------- Ohren ----------
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let stopEars = null;
-
-function hear() {
-  return SR ? hearWebSpeech() : hearWhisper();
-}
+// ---------- Ohren: Dauer-Mikrofon ----------
+// Das Mikro wird einmal per Tippen eingeschaltet und bleibt an. Die App misst selbst die Lautstärke:
+// Fängst du an zu reden, wird aufgenommen (und die KI notfalls unterbrochen). Nach 0,7 s Stille
+// geht die Aufnahme an Whisper (Groq) und der erkannte Text an die KI.
+const STT_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
 const SILENCE_MS = 700;
-function hearWebSpeech() {
-  return new Promise((resolve, reject) => {
-    const r = new SR();
-    r.lang = "de-DE";
-    r.interimResults = true;
-    r.continuous = false;
-    let final = "", interim = "", quiet;
-    r.onresult = (e) => {
-      interim = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const t = e.results[i][0].transcript;
-        if (e.results[i].isFinal) final += t; else interim += t;
-      }
-      showYou((final + interim).trim(), !!interim);
-      log(`Erkannt: "${(final + interim).trim()}"`);
-      // Nicht auf die lange Pause des Browsers warten: 0,7 s ohne neue Wörter = fertig gesprochen.
-      clearTimeout(quiet);
-      quiet = setTimeout(() => { timing.heard = performance.now(); r.stop(); }, SILENCE_MS);
-    };
-    r.onerror = (e) => {
-      log(`Spracherkennung Fehler: ${e.error}`);
-      if (e.error === "no-speech" || e.error === "aborted") return;
-      reject(new Error(e.error === "not-allowed" ? "Mikrofon nicht erlaubt" : `Spracherkennung: ${e.error}`));
-    };
-    // Wächter: kommt gar nichts an (z. B. weil das iPhone das Mikro ohne Tippen nicht freigibt),
-    // nicht ewig hängen, sondern auf "Tippen zum Sprechen" zurückfallen.
-    const watchdog = setTimeout(() => { if (!final && !interim) { log("Nichts gehört – Zuhören abgebrochen"); r.abort(); } }, 8000);
-    r.onstart = () => log("Mikro an");
-    r.onend = () => { log(`Mikro aus (Text: "${(final || interim).trim()}")`); clearTimeout(quiet); clearTimeout(watchdog); stopEars = null; timing.heard ??= performance.now(); resolve((final || interim).trim()); };
-    stopEars = () => r.stop();
-    log("Starte Zuhören");
-    try { r.start(); } catch (e) { reject(new Error(`Spracherkennung: ${e.message}`)); }
+// Whisper erfindet bei Rauschen gern solche Sätze – die werden ignoriert.
+const PHANTOM = /^(untertitel|vielen dank|danke fürs zuschauen|tschüss|bis zum nächsten mal|copyright|swr|zdf|amara)/i;
+let mic = null;
+let speechSeq = 0;
+let carry = ""; // angefangener Gedanke, falls du nach einer kurzen Pause weiterredest
+
+async function startMic() {
+  // AudioContext direkt im Tippen anlegen (iPhone), dann Mikro anfragen
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
   });
+  await ctx.resume().catch(() => {});
+  const src = ctx.createMediaStreamSource(stream);
+  const proc = ctx.createScriptProcessor(2048, 1, 1);
+  const mute = ctx.createGain();
+  mute.gain.value = 0;
+  src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+
+  const rate = ctx.sampleRate;
+  const frameMs = (2048 / rate) * 1000;
+  const PRE = Math.ceil(300 / frameMs); // 0,3 s vor dem Sprechbeginn mitnehmen
+  let noise = 0.004, talking = false, voiced = 0, silent = 0, chunks = [], pre = [];
+  proc.onaudioprocess = (e) => {
+    const x = e.inputBuffer.getChannelData(0);
+    let sum = 0;
+    for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
+    const rms = Math.sqrt(sum / x.length);
+    ui.talk.style.setProperty("--lvl", Math.min(1, rms * 25).toFixed(2));
+    // Während die KI spricht, höhere Schwelle (damit sie sich nicht selbst unterbricht)
+    const loud = state === "speaking";
+    const th = Math.max(loud ? 0.035 : 0.012, noise * (loud ? 4 : 2.5));
+    const frame = new Float32Array(x);
+    if (!talking) {
+      if (rms < th) noise = noise * 0.97 + rms * 0.03;
+      pre.push(frame);
+      if (pre.length > PRE) pre.shift();
+      voiced = rms > th ? voiced + 1 : 0;
+      if (voiced * frameMs >= (loud ? 250 : 120)) {
+        talking = true; silent = 0; chunks = pre.splice(0);
+        onSpeechStart();
+      }
+    } else {
+      chunks.push(frame);
+      silent = rms > th * 0.8 ? 0 : silent + 1;
+      const dur = chunks.length * frameMs;
+      if (silent * frameMs >= SILENCE_MS || dur > 30000) {
+        talking = false; voiced = 0;
+        const n = chunks.reduce((k, c) => k + c.length, 0);
+        const audio = new Float32Array(n);
+        let o = 0;
+        for (const c of chunks) { audio.set(c, o); o += c.length; }
+        chunks = [];
+        if (dur - silent * frameMs > 250) onSpeechEnd(audio, rate);
+        else { log("Geräusch zu kurz – ignoriert"); if (state === "listening") setState("listening"); }
+      }
+    }
+  };
+  mic = {
+    stop() {
+      proc.onaudioprocess = null;
+      stream.getTracks().forEach((t) => t.stop());
+      ctx.close().catch(() => {});
+      ui.talk.style.setProperty("--lvl", 0);
+    },
+  };
+  log(`Mikro an (${rate} Hz)`);
 }
-// Fallback für Browser ohne Spracherkennung: aufnehmen bis erneut getippt wird, dann Whisper (Groq).
-async function hearWhisper() {
-  if (cfg.provider !== "groq") throw new Error("Dieser Browser kann keine Spracherkennung. Tippen geht aber.");
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  const rec = new MediaRecorder(stream);
-  const chunks = [];
-  rec.ondataavailable = (e) => chunks.push(e.data);
-  setStatus("Ich höre zu … zum Senden tippen");
-  await new Promise((res) => { stopEars = () => rec.stop(); rec.onstop = res; rec.start(); });
-  stopEars = null;
-  stream.getTracks().forEach((t) => t.stop());
+function stopMic() {
+  mic?.stop();
+  mic = null;
+  log("Mikro aus");
+}
+
+function onSpeechStart() {
+  speechSeq++;
+  log("Du sprichst …");
+  if (state === "speaking" || state === "thinking") {
+    log("Unterbreche die KI");
+    interrupt();
+  }
+  setState("listening", "Ich höre …");
+}
+
+async function onSpeechEnd(audio, rate) {
+  const seq = speechSeq;
+  timing = { heard: performance.now() };
   setState("thinking", "Verstehe …");
+  try {
+    const text = await transcribe(audio, rate);
+    log(`Erkannt: "${text}"`);
+    if (seq !== speechSeq) { carry = `${carry} ${text}`.trim(); return; } // du hast schon weitergeredet
+    const clean = !text || PHANTOM.test(text) || !/[a-zäöüß0-9]/i.test(text) ? "" : text;
+    const full = `${carry} ${clean}`.trim();
+    if (!full) { setState(mic ? "listening" : "idle"); return; }
+    carry = "";
+    timing.stt = performance.now();
+    conversation(full);
+  } catch (err) {
+    log(`Whisper-Fehler: ${err.message}`);
+    setState(mic ? "listening" : "idle");
+    setStatus(err.message, true);
+  }
+}
+
+async function transcribe(audio, rate) {
+  // auf 16 kHz verkleinern: kleinere Datei, schnellerer Upload
+  const f = rate / 16000;
+  const n = Math.floor(audio.length / f);
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = Math.floor(i * f), b = Math.min(audio.length, Math.floor((i + 1) * f));
+    let sum = 0;
+    for (let j = a; j < b; j++) sum += audio[j];
+    out[i] = sum / Math.max(1, b - a);
+  }
   const fd = new FormData();
-  fd.append("file", new Blob(chunks, { type: rec.mimeType }), "audio.webm");
+  fd.append("file", wavBlob(out, 16000), "speech.wav");
   fd.append("model", "whisper-large-v3-turbo");
   fd.append("language", "de");
-  const res = await fetch(`${cfg.base}/audio/transcriptions`, { method: "POST", headers: { Authorization: `Bearer ${cfg.key}` }, body: fd });
+  fd.append("temperature", "0");
+  fd.append("response_format", "json");
+  const key = cfg.provider === "groq" ? cfg.key : BUILTIN_KEY;
+  const res = await fetch(STT_URL, { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: fd });
   if (!res.ok) throw new Error(await apiError(res));
-  const text = (await res.json()).text?.trim() || "";
-  showYou(text);
-  return text;
+  return ((await res.json()).text || "").trim();
 }
 
 // ---------- Gehirn ----------
@@ -386,29 +457,21 @@ let timing = {};
 function showTiming() {
   if (!timing.heard || !timing.token || !timing.sound) return;
   const s = (a, b) => ((b - a) / 1000).toFixed(1).replace(".", ",");
-  ui.meta.textContent = `KI ${s(timing.heard, timing.token)} s · Stimme ${s(timing.token, timing.sound)} s · gesamt ${s(timing.heard, timing.sound)} s`;
+  const stt = timing.stt ? `Erkennen ${s(timing.heard, timing.stt)} s · ` : "";
+  ui.meta.textContent = `${stt}KI ${s(timing.stt || timing.heard, timing.token)} s · Stimme ${s(timing.token, timing.sound)} s · gesamt ${s(timing.heard, timing.sound)} s`;
 }
 let speaker = null;
 
-async function conversation(typed, auto = false) {
+async function conversation(text) {
   const ctrl = new AbortController();
   turnCtrl = ctrl;
+  if (!timing.heard) timing = { heard: performance.now() };
+  showYou(text);
+  history.push({ role: "user", content: text });
+  let answered = false;
   try {
-    let text = typed;
-    timing = {};
-    if (typed) timing.heard = performance.now();
-    if (!text) {
-      setState("listening");
-      showYou("");
-      text = await hear();
-      if (ctrl.signal.aborted) return;
-      if (!text) { setState("idle", auto ? "Tippen zum Weiterreden" : undefined); return; }
-    }
-    showYou(text);
-    history.push({ role: "user", content: text });
     setState("thinking");
     showBot("");
-
     speaker = cfg.tts === "phonon" ? new PhononSpeaker(ctrl.signal) : new BrowserSpeaker(ctrl.signal);
     const sp = speaker;
     let full = "", pending = "", first = true;
@@ -425,29 +488,31 @@ async function conversation(typed, auto = false) {
     const tail = speakable(pending);
     if (tail) sp.push(tail);
     history.push({ role: "assistant", content: full });
+    answered = true;
     history = history.slice(-MAX_HISTORY * 2);
     store.set("voice.history", history);
 
     await sp.done();
     if (ctrl.signal.aborted) return;
-    if (cfg.autoListen && !typed) {
-      // kurz warten, bis das Handy vom Abspielen aufs Mikrofon umgeschaltet hat
-      await sleep(350, ctrl.signal);
-      if (!ctrl.signal.aborted) conversation(undefined, true);
-    } else setState("idle");
+    timing = {};
+    setState(mic ? "listening" : "idle");
   } catch (err) {
-    if (ctrl.signal.aborted || err.name === "AbortError") return;
+    if (ctrl.signal.aborted || err.name === "AbortError") {
+      // Unterbrochen, bevor die KI etwas gesagt hat: deine Frage wird mit dem Nächsten zusammengelegt
+      if (!answered && !timing.sound && history.at(-1)?.role === "user") carry = `${history.pop().content} ${carry}`.trim();
+      return;
+    }
     console.error(err);
     log(`Fehler im Gespräch: ${err.message || err}`);
+    if (!answered && history.at(-1)?.role === "user") history.pop();
     if (cfg.tts === "phonon" && String(err).match(/WebGPU|adapter|wasm|worker/i)) {
       cfg.tts = "browser";
       renderMeta();
-      setState("idle");
+      setState(mic ? "listening" : "idle");
       setStatus("Lokale Stimme läuft hier nicht – ich nehme die Browser-Stimme.", true);
       return;
     }
-    setState("idle");
-    if (auto && /Spracherkennung/.test(err.message)) { setStatus("Tippen zum Weiterreden"); return; }
+    setState(mic ? "listening" : "idle");
     setStatus(err.message || String(err), true);
   }
 }
@@ -455,19 +520,29 @@ async function conversation(typed, auto = false) {
 function interrupt() {
   turnCtrl?.abort();
   speaker?.stop();
-  stopEars?.();
   speaker = null;
 }
 
 ui.talk.addEventListener("click", () => {
   unlockAudio();
   if (!cfg.key) { openSettings(); return; }
-  if (state === "listening") { stopEars?.(); return; }
-  if (state === "thinking" || state === "speaking") { interrupt(); conversation(); return; }
-  if (cfg.tts === "phonon") getPhonon().then(() => { if (state === "idle") setStatus("Stimme bereit"); }).catch(() => {});
-  conversation();
+  if (mic) { endConversation(); return; }
+  setState("listening", "Mikro wird eingeschaltet …");
+  startMic()
+    .then(() => setState("listening"))
+    .catch((err) => {
+      log(`Mikro-Fehler: ${err.name} ${err.message}`);
+      setState("idle");
+      setStatus(err.name === "NotAllowedError" ? "Mikrofon nicht erlaubt – in den Einstellungen des Handys freigeben." : `Mikro-Fehler: ${err.message}`, true);
+    });
 });
-ui.end.addEventListener("click", () => { interrupt(); setState("idle"); });
+function endConversation() {
+  interrupt();
+  stopMic();
+  carry = "";
+  setState("idle", "Gespräch beendet – tippen zum Starten");
+}
+ui.end.addEventListener("click", endConversation);
 $("#typeForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const input = $("#typeInput");
@@ -477,6 +552,7 @@ $("#typeForm").addEventListener("submit", (e) => {
   if (!cfg.key) { openSettings(); return; }
   input.value = "";
   interrupt();
+  timing = { heard: performance.now() };
   conversation(text);
 });
 
@@ -484,7 +560,7 @@ $("#typeForm").addEventListener("submit", (e) => {
 const dlg = $("#settings");
 const f = {
   provider: $("#provider"), key: $("#key"), model: $("#model"), base: $("#base"), tts: $("#tts"),
-  voice: $("#voice"), speed: $("#speed"), autoListen: $("#autoListen"), system: $("#system"),
+  voice: $("#voice"), speed: $("#speed"), system: $("#system"),
 };
 function syncProviderUi() {
   const p = PRESETS[f.provider.value];
@@ -497,7 +573,6 @@ function openSettings() {
   for (const k of ["provider", "key", "model", "base", "tts", "speed", "system"]) f[k].value = cfg[k];
   if (![...f.voice.options].some((o) => o.value === cfg.voice)) f.voice.add(new Option(cfg.voice, cfg.voice));
   f.voice.value = cfg.voice;
-  f.autoListen.checked = cfg.autoListen;
   $("#speedOut").textContent = `${cfg.speed.toFixed(2)}×`;
   syncProviderUi();
   dlg.showModal();
@@ -538,7 +613,6 @@ $("#settingsForm").addEventListener("submit", (e) => {
     tts: f.tts.value,
     voice: f.voice.value,
     speed: +f.speed.value,
-    autoListen: f.autoListen.checked,
     system: f.system.value.trim() || DEFAULT_SYSTEM,
   };
   store.set("voice.cfg", cfg);
@@ -559,7 +633,7 @@ renderMeta();
 const lastBot = [...history].reverse().find((m) => m.role === "assistant");
 if (lastBot) showBot(lastBot.content);
 if (!cfg.key) setStatus("Zuerst oben rechts den API-Key eintragen");
-if (!SR && !navigator.mediaDevices?.getUserMedia) setStatus("Kein Mikrofon verfügbar – du kannst unten tippen.");
+if (!navigator.mediaDevices?.getUserMedia) setStatus("Kein Mikrofon verfügbar – du kannst unten tippen.");
 
 // Stimmmodell dauerhaft auf dem Gerät halten: Service Worker + Bitte um festen Speicher,
 // damit der Browser den Speicher nicht von selbst wieder leert.
@@ -569,7 +643,7 @@ navigator.storage?.persist?.().catch(() => {});
 // Stimme gleich beim Öffnen laden (liegt mit auf der Website, danach im Gerätespeicher).
 if (cfg.tts === "phonon") {
   getPhonon()
-    .then(() => { if (state === "idle") setStatus("Bereit – tippen und losreden"); })
+    .then(() => { if (state === "idle") setStatus("Bereit – tippen, um das Gespräch zu starten"); })
     .catch((err) => {
       console.error(err);
       cfg.tts = "browser";

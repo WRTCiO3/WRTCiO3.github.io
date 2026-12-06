@@ -57,6 +57,7 @@ button { font: inherit; color: inherit; }
   display: grid; place-items: center; cursor: pointer; transition: transform .15s;
 }
 .orb:active { transform: scale(.96); }
+[data-state="listening"] .orb { box-shadow: inset 0 0 0 1px var(--line), 0 0 0 calc(var(--lvl, 0) * 22px) color-mix(in srgb, var(--listen) 30%, transparent); transition: box-shadow .08s linear, transform .15s; }
 .ring { position: absolute; inset: -6px; border-radius: 50%; border: 3px solid transparent; }
 .mic { color: var(--ink); }
 .bars { display: none; gap: 5px; align-items: center; height: 44px; }
