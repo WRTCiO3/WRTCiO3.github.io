@@ -6,7 +6,7 @@
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 13;
+const APP_VERSION = 14;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -111,12 +111,13 @@ const ui = {
   talk: $("#talk"), status: $("#status"), end: $("#end"), log: $("#log"), meta: $("#meta"),
 };
 let state = "idle";
+let micMuted = false; // Mikro bleibt an, aber alles, was es hört, wird ignoriert
 function setState(s, text) {
   if (s !== state) log(`Zustand: ${s}`);
   state = s;
   document.body.dataset.state = s;
   ui.end.hidden = s === "idle";
-  const labels = { idle: "Tippen, um das Gespräch zu starten", listening: "Ich höre zu – einfach reden", thinking: "Denke nach …", speaking: "Sprich einfach dazwischen, um mich zu unterbrechen" };
+  const labels = { idle: "Tippen, um das Gespräch zu starten", listening: micMuted ? "Mikro stumm – tipp auf „Stumm an“, um wieder zu reden" : "Ich höre zu – einfach reden", thinking: "Denke nach …", speaking: micMuted ? "Mikro stumm – ich rede ungestört zu Ende" : "Sprich einfach dazwischen, um mich zu unterbrechen" };
   setStatus(text ?? labels[s]);
 }
 function setStatus(text, isError = false) {
@@ -460,6 +461,7 @@ async function startMic() {
     let sum = 0;
     for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
     const rms = Math.sqrt(sum / x.length);
+    if (micMuted) { ui.talk.style.setProperty("--lvl", 0); talking = false; voiced = 0; chunks = []; return; }
     ui.talk.style.setProperty("--lvl", Math.min(1, rms * 25).toFixed(2));
     // Während die KI spricht, höhere Schwelle (damit sie sich nicht selbst unterbricht)
     const loud = state === "speaking" || !!paused;
@@ -499,10 +501,23 @@ async function startMic() {
     },
   };
   log(`Mikro an (${rate} Hz)`);
+  $("#mute").hidden = false;
 }
+function setMuted(on) {
+  micMuted = on;
+  const b = $("#mute");
+  b.setAttribute("aria-pressed", String(on));
+  b.querySelector(".lbl").textContent = on ? "Stumm an" : "Stumm";
+  log(on ? "Mikro stumm" : "Mikro wieder offen");
+  if (on && paused) resumePaused("Mikro stumm geschaltet");
+  if (state === "listening") setState("listening");
+}
+$("#mute").addEventListener("click", () => setMuted(!micMuted));
 function stopMic() {
   mic?.stop();
   mic = null;
+  setMuted(false);
+  $("#mute").hidden = true;
   log("Mikro aus");
 }
 

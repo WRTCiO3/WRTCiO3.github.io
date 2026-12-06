@@ -137,3 +137,8 @@ a.hint { color: var(--accent); }
 .chatopen { flex: 1; text-align: left; background: none; border: 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
 .chatopen small { color: var(--soft); font-size: 13px; }
 .icon.del { color: var(--soft); font-size: 16px; }
+.mute { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 8px 14px; font-size: 15px; cursor: pointer; }
+.mute .off { display: none; }
+.mute[aria-pressed="true"] { background: var(--danger); border-color: var(--danger); color: #fff; }
+.mute[aria-pressed="true"] .on { display: none; }
+.mute[aria-pressed="true"] .off { display: inline; }
