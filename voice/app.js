@@ -6,7 +6,7 @@
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 18;
+const APP_VERSION = 19;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -52,8 +52,8 @@ const DEFAULT_MEMORY_PROMPT = "Du pflegst kurze Notizen über den Nutzer für ei
 const BUILTIN_KEY = ["gsk_EiDMxKVSwz8956", "Cd51yPWGdyb3FY", "gcLuh7EXDQYcVYjXxIkcrUYZ"].join("");
 const DEFAULTS = {
   provider: "groq", base: PRESETS.groq.base, model: PRESETS.groq.model, key: BUILTIN_KEY,
-  tts: "zonos", voice: "Mats", zvoice: "Wolfgang", speed: 1.05, system: DEFAULT_SYSTEM,
-  search: true, searchPhrase: "Moment, ich schau kurz nach.", effort: "low", temp: 0.9, memory: 12, silence: 700,
+  tts: "zonos", voice: "Mats", zvoice: "Wolfgang", speed: 1.2, stt: "whisper-large-v3", system: DEFAULT_SYSTEM,
+  search: true, searchPhrase: "Moment, ich schau kurz nach.", effort: "low", temp: 0.9, memory: 12, silence: 800,
   fallback: "openai/gpt-oss-20b",
   emotion: true, ack: true, backchannel: true, autoMemory: true, memoryPrompt: DEFAULT_MEMORY_PROMPT,
 };
@@ -63,6 +63,8 @@ const store = {
 };
 let cfg = { ...DEFAULTS, ...(store.get("voice.cfg") || {}) };
 if (!cfg.key) cfg.key = BUILTIN_KEY;
+if (cfg.speed === 1.05) cfg.speed = 1.2; // alter Standard war zu langsam
+if (cfg.silence === 700) cfg.silence = 800; // etwas mehr Luft, damit Sätze nicht zerhackt werden
 if (!cfg.system || cfg.system === OLD_SYSTEM || cfg.system === V12_SYSTEM || cfg.system === V16_SYSTEM) cfg.system = DEFAULT_SYSTEM; // alte Standard-Anweisung aktualisieren
 function systemPrompt() {
   const now = new Date();
@@ -360,7 +362,7 @@ class LocalSpeaker {
     if (!this.queue.length) { this.busy = false; this.idle?.(); return; }
     // alles, was schon fertig ist, an einem Stück abspielen
     const clips = this.queue.splice(0);
-    const gap = Math.round(this.rate * 0.12);
+    const gap = Math.round(this.rate * 0.08);
     const total = clips.reduce((n, c) => n + c.audio.length, 0) + gap * (clips.length - 1);
     const audio = new Float32Array(total);
     const segs = [];
@@ -395,6 +397,9 @@ class LocalSpeaker {
     player.onended = () => { log("Audio zu Ende"); advance(); };
     player.onerror = () => { log(`Audio-Fehler: ${player.error?.message || player.error?.code}`); advance(); };
     player.src = url;
+    // Klappt die Tempo-Steuerung der HD-Stimme nicht, beschleunigen wir beim Abspielen (Tonhöhe bleibt gleich)
+    player.preservesPitch = true; player.webkitPreservesPitch = true;
+    player.playbackRate = this.synth === zonosSynth && !controlsOk ? Math.max(0.8, Math.min(1.6, cfg.speed || 1.2)) : 1;
     // eine kurze Reaktion ("Okay") erst ausklingen lassen
     const start = () => player.play().catch((e) => {
       clearTimeout(guard);
@@ -419,7 +424,7 @@ class LocalSpeaker {
 const phononSynth = async (text, signal, spk) => {
   if (cfg.tts === "zonos") log("Achtung: Phonon spricht statt HD");
   const tts = await getPhonon();
-  const sp = await tts.speak(text, { voice: cfg.voice, speed: cfg.speed, signal });
+  const sp = await tts.speak(text, { voice: cfg.voice, speed: Math.max(0.8, Math.min(1.3, cfg.speed)), signal });
   return { audio: sp.audio, rate: sp.sampleRate };
 };
 
@@ -498,15 +503,19 @@ const MOODS = {
   ruhig: { "emotions.serene": 2.5 },
   mitfühlend: { "emotions.sad": 1.5, "emotions.serene": 1, "mood.arousal": -0.8 },
   überrascht: { "emotions.surprised": 1.5, "mood.arousal": 1 },
-  nachdenklich: { "disfluency.disfluent": 2.5, "delivery.tempo": -0.4 },
+  nachdenklich: { "disfluency.disfluent": 1.5 },
   verwirrt: { "emotions.confused": 1.5 },
   flüsternd: { "delivery.whisper": 1 },
 };
 const BASE_CONTROLS = { "delivery.conversational": 1.5 }; // spontan gesprochen statt vorgelesen
 let controlsOk = true;
+// Tempo der HD-Stimme: Regler "Tempo" (1,0 = normal) → Steuer-Richtung delivery.tempo (+2 ≈ 1,6× so schnell)
+function tempoDose() { return Math.max(-1.5, Math.min(2, ((cfg.speed || 1.2) - 1) * 4)); }
 function moodControls(mood) {
-  if (!cfg.emotion || !controlsOk) return null;
-  return { ...BASE_CONTROLS, ...(MOODS[mood] || {}) };
+  if (!controlsOk) return null;
+  const c = { "delivery.tempo": tempoDose() };
+  if (cfg.emotion) Object.assign(c, BASE_CONTROLS, MOODS[mood] || {});
+  return c;
 }
 async function zonosGenerate(z, text, signal, controls) {
   const id = zonosSpeakers[cfg.zvoice] || Object.values(zonosSpeakers)[0];
@@ -635,18 +644,31 @@ async function startMic() {
   });
   await ctx.resume().catch(() => {});
   const src = ctx.createMediaStreamSource(stream);
-  const proc = ctx.createScriptProcessor(2048, 1, 1);
   const mute = ctx.createGain();
   mute.gain.value = 0;
-  src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+  mute.connect(ctx.destination);
+  // Aufnahme im eigenen Audio-Thread (AudioWorklet): keine Aussetzer, auch wenn die Seite gerade viel rechnet
+  let node = null, proc = null;
+  try {
+    const code = `class Tap extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(2048);this.n=0}process(i){const c=i[0]&&i[0][0];if(c){let k=0;while(k<c.length){const m=Math.min(c.length-k,2048-this.n);this.b.set(c.subarray(k,k+m),this.n);this.n+=m;k+=m;if(this.n===2048){this.port.postMessage(this.b.slice(0));this.n=0}}}return true}}registerProcessor("tap",Tap)`;
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: "application/javascript" })));
+    node = new AudioWorkletNode(ctx, "tap");
+    src.connect(node); node.connect(mute);
+    node.port.onmessage = (e) => onFrame(e.data);
+    log("Mikro: AudioWorklet");
+  } catch (e) {
+    log(`Mikro: ScriptProcessor (${e.message})`);
+    proc = ctx.createScriptProcessor(2048, 1, 1);
+    src.connect(proc); proc.connect(mute);
+    proc.onaudioprocess = (ev) => onFrame(new Float32Array(ev.inputBuffer.getChannelData(0)));
+  }
 
   const rate = ctx.sampleRate;
   const frameMs = (2048 / rate) * 1000;
   const PRE = Math.ceil(300 / frameMs); // 0,3 s vor dem Sprechbeginn mitnehmen
   let noise = 0.004, talking = false, voiced = 0, silent = 0, chunks = [], pre = [];
   let talkStart = 0, lastBc = 0, bcUntil = 0, bcInPause = false;
-  proc.onaudioprocess = (e) => {
-    const x = e.inputBuffer.getChannelData(0);
+  function onFrame(x) {
     let sum = 0;
     for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
     const rms = Math.sqrt(sum / x.length);
@@ -655,7 +677,7 @@ async function startMic() {
     // Während die KI spricht, höhere Schwelle (damit sie sich nicht selbst unterbricht)
     const loud = state === "speaking" || !!paused;
     const th = Math.max(loud ? 0.035 : 0.012, noise * (loud ? 4 : 2.5));
-    const frame = new Float32Array(x);
+    const frame = x;
     if (!talking) {
       if (rms < th) noise = noise * 0.97 + rms * 0.03;
       pre.push(frame);
@@ -690,10 +712,11 @@ async function startMic() {
         else { log("Geräusch zu kurz – ignoriert"); if (!resumePaused("Geräusch zu kurz") && state === "listening") setState("listening"); }
       }
     }
-  };
+  }
   mic = {
     stop() {
-      proc.onaudioprocess = null;
+      if (node) node.port.onmessage = null;
+      if (proc) proc.onaudioprocess = null;
       stream.getTracks().forEach((t) => t.stop());
       ctx.close().catch(() => {});
       micLevel = 0;
@@ -786,21 +809,40 @@ async function onSpeechEnd(audio, rate) {
   }
 }
 
-async function transcribe(audio, rate) {
-  // auf 16 kHz verkleinern: kleinere Datei, schnellerer Upload
-  const f = rate / 16000;
-  const n = Math.floor(audio.length / f);
-  const out = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const a = Math.floor(i * f), b = Math.min(audio.length, Math.floor((i + 1) * f));
-    let sum = 0;
-    for (let j = a; j < b; j++) sum += audio[j];
-    out[i] = sum / Math.max(1, b - a);
+async function to16k(audio, rate) {
+  // Sauber auf 16 kHz umrechnen (mit Tiefpass) – das hört Whisper am liebsten
+  try {
+    const len = Math.ceil(audio.length * 16000 / rate);
+    const oc = new OfflineAudioContext(1, len, 16000);
+    const b = oc.createBuffer(1, audio.length, rate);
+    b.copyToChannel(audio, 0);
+    const s = oc.createBufferSource();
+    s.buffer = b; s.connect(oc.destination); s.start();
+    return (await oc.startRendering()).getChannelData(0);
+  } catch {
+    const f = rate / 16000, n = Math.floor(audio.length / f), out = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor(i * f), b = Math.min(audio.length, Math.floor((i + 1) * f));
+      let sum = 0;
+      for (let j = a; j < b; j++) sum += audio[j];
+      out[i] = sum / Math.max(1, b - a);
+    }
+    return out;
   }
+}
+async function transcribe(audio, rate) {
+  const out = await to16k(audio, rate);
+  // leise Aufnahmen anheben
+  let peak = 0;
+  for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i]));
+  if (peak > 0.001 && peak < 0.5) { const g = Math.min(8, 0.8 / peak); for (let i = 0; i < out.length; i++) out[i] *= g; }
   const fd = new FormData();
   fd.append("file", wavBlob(out, 16000), "speech.wav");
-  fd.append("model", "whisper-large-v3-turbo");
+  fd.append("model", cfg.stt || "whisper-large-v3");
   fd.append("language", "de");
+  // Kontext hilft beim Erkennen: Leos letzte Antwort
+  const lastBot = [...history].reverse().find((m) => m.role === "assistant")?.content || "";
+  if (lastBot) fd.append("prompt", lastBot.slice(-220));
   fd.append("temperature", "0");
   fd.append("response_format", "json");
   const key = cfg.provider === "groq" ? cfg.key : BUILTIN_KEY;
@@ -1089,7 +1131,7 @@ const f = {
   provider: $("#provider"), key: $("#key"), model: $("#model"), base: $("#base"), tts: $("#tts"),
   voice: $("#voice"), zvoice: $("#zvoice"), speed: $("#speed"), system: $("#system"),
   fallback: $("#fallback"), search: $("#search"),
-  emotion: $("#emotion"), ack: $("#ack"), backchannel: $("#backchannel"), autoMemory: $("#autoMemory"),
+  stt: $("#stt"), emotion: $("#emotion"), ack: $("#ack"), backchannel: $("#backchannel"), autoMemory: $("#autoMemory"),
   memoryText: $("#memoryText"), memoryPrompt: $("#memoryPrompt"), searchPhrase: $("#searchPhrase"), effort: $("#effort"), temp: $("#temp"), memory: $("#memory"), silence: $("#silence"),
 };
 function syncProviderUi() {
@@ -1104,6 +1146,7 @@ function openSettings() {
   if (![...f.voice.options].some((o) => o.value === cfg.voice)) f.voice.add(new Option(cfg.voice, cfg.voice));
   f.voice.value = cfg.voice;
   f.search.checked = !!cfg.search;
+  f.stt.value = cfg.stt || "whisper-large-v3";
   f.emotion.checked = !!cfg.emotion; f.ack.checked = !!cfg.ack; f.backchannel.checked = !!cfg.backchannel;
   f.autoMemory.checked = !!cfg.autoMemory;
   f.memoryText.value = store.get("voice.memory") || "";
@@ -1168,6 +1211,7 @@ $("#settingsForm").addEventListener("submit", (e) => {
     speed: +f.speed.value,
     system: f.system.value.trim() || DEFAULT_SYSTEM,
     search: f.search.checked,
+    stt: f.stt.value,
     emotion: f.emotion.checked, ack: f.ack.checked, backchannel: f.backchannel.checked,
     autoMemory: f.autoMemory.checked, memoryPrompt: f.memoryPrompt.value.trim() || DEFAULT_MEMORY_PROMPT,
     fallback: f.fallback.value.trim(),
