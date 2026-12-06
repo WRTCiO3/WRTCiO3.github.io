@@ -6,7 +6,7 @@
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 17;
+const APP_VERSION = 18;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -125,22 +125,29 @@ if (freshStart()) newChat(); else openChat(store.get("voice.currentChat"));
 // ---------- Oberfläche ----------
 const ui = {
   talk: $("#talk"), status: $("#status"), end: $("#end"), log: $("#log"), meta: $("#meta"),
-  sub: $("#sub"), capYou: $("#capYou"), cap: $("#caption"), sheet: $("#sheet"), count: $("#msgCount"),
-  talkLbl: $("#talkLbl"), muteLbl: $("#muteLbl"), glow: document.querySelector(".glow"),
+  sub: $("#sub"), title: $("#stTitle"), talkLbl: $("#talkLbl"), muteLbl: $("#muteLbl"), fog: document.querySelector(".fog"),
 };
 let state = "idle";
 let mic = null;
 let micMuted = false; // Mikro bleibt an, aber alles, was es hört, wird ignoriert
-const SUBS = { idle: "bereit", listening: "hört zu", thinking: "überlegt", speaking: "spricht" };
+const SUBS = { idle: "Leo ist bereit", listening: "Leo hört zu", thinking: "Leo überlegt", speaking: "Leo spricht" };
+const TITLES = { idle: "Bereit", listening: "Ich höre zu", thinking: "Ich überlege …", speaking: "Leo spricht" };
 function setState(s, text) {
   if (s !== state) log(`Zustand: ${s}`);
   state = s;
   document.body.dataset.state = s;
   document.body.dataset.mic = mic ? "on" : "off";
-  ui.sub.textContent = micMuted && s !== "idle" ? "stumm" : SUBS[s] || s;
+  const muted = micMuted && s !== "idle";
+  ui.sub.textContent = muted && s === "listening" ? "Mikro stumm" : SUBS[s] || s;
+  ui.title.textContent = muted && s === "listening" ? "Stumm" : TITLES[s] || "";
   ui.talkLbl.textContent = mic ? "Beenden" : "Starten";
   ui.talk.setAttribute("aria-label", mic ? "Gespräch beenden" : "Gespräch starten");
-  const labels = { idle: "Tippen, um das Gespräch zu starten", listening: micMuted ? "Mikro stumm – tipp links, um wieder zu reden" : "Ich höre zu – einfach reden", thinking: "Denke nach …", speaking: micMuted ? "Mikro stumm – ich rede ungestört zu Ende" : "Sprich einfach dazwischen, um mich zu unterbrechen" };
+  const labels = {
+    idle: mic ? "Tippen, um das Gespräch zu starten" : "Tipp auf Starten und rede einfach los",
+    listening: micMuted ? "Mikro stumm – tipp auf „Stumm an“, um wieder zu reden" : "einfach reden – kurze Pause, dann antworte ich",
+    thinking: "einen Moment …",
+    speaking: micMuted ? "Mikro stumm – ich rede ungestört zu Ende" : "sprich einfach dazwischen, um mich zu unterbrechen",
+  };
   setStatus(text ?? labels[s]);
 }
 function setStatus(text, isError = false) {
@@ -148,147 +155,96 @@ function setStatus(text, isError = false) {
   ui.status.classList.toggle("error", isError);
 }
 
-// Verlauf (Blatt von unten)
-let liveBot = null;
-function bubble(role, text) {
+// Chat: ältere Nachrichten klein, Leos aktuelle Antwort groß als Karaoke-Text
+let liveBot = null; // die große, gerade gesprochene Antwort
+function bubble(role, text, big) {
   const p = document.createElement("p");
-  p.className = `msg ${role}`;
+  p.className = `msg ${role}${big ? " big" : ""}`;
   p.textContent = text;
   ui.log.append(p);
-  ui.log.scrollTop = ui.log.scrollHeight;
+  scrollDown();
   return p;
 }
-function updateCount() {
-  const n = history.length;
-  ui.count.textContent = `${n} ${n === 1 ? "Nachricht" : "Nachrichten"}`;
-}
+function scrollDown() { ui.log.scrollTop = ui.log.scrollHeight; }
+function updateCount() {}
 function renderChat() {
   ui.log.replaceChildren();
   liveBot = null;
   if (!history.length) {
     const e = document.createElement("p");
     e.className = "empty";
-    e.textContent = "Neuer Chat – noch nichts gesagt.";
+    e.textContent = "Hey, ich bin Leo. Tipp unten auf Starten und rede einfach los.";
     ui.log.append(e);
   }
-  for (const m of history) bubble(m.role === "user" ? "user" : "bot", m.content);
-  updateCount();
-  const lastBot = [...history].reverse().find((m) => m.role === "assistant");
-  const lastYou = [...history].reverse().find((m) => m.role === "user");
-  captionStatic(lastYou?.content || "", lastBot?.content || "");
+  const lastBot = history.map((m) => m.role).lastIndexOf("assistant");
+  history.forEach((m, i) => bubble(m.role === "user" ? "user" : "bot", m.content, i === lastBot));
+  Object.assign(cap, { parts: [], cur: -1, tail: "" });
 }
 function showYou(text) {
   ui.log.querySelector(".empty")?.remove();
+  ui.log.querySelectorAll(".msg.big").forEach((e) => e.classList.remove("big", "long", "xlong"));
   if (text) bubble("user", text);
-  updateCount();
-  captionReset(text);
+  liveBot = bubble("bot", "", true);
+  captionReset();
 }
-function showBot(text) {
-  if (!text) { liveBot = null; return; }
-  liveBot ??= bubble("bot", "");
-  liveBot.textContent = text.trim();
-  ui.log.scrollTop = ui.log.scrollHeight;
-}
-$("#sheetHead").addEventListener("click", () => {
-  const open = ui.sheet.classList.toggle("open");
-  $("#sheetHead").setAttribute("aria-expanded", String(open));
-  if (open) ui.log.scrollTop = ui.log.scrollHeight;
-});
-$("#kbd").addEventListener("click", () => {
-  const f = $("#typeForm");
-  f.hidden = !f.hidden;
-  if (!f.hidden) $("#typeInput").focus();
-});
+function showBot(text) { if (liveBot) liveBot.dataset.full = text.trim(); }
 
-// Live-Untertitel: bereits Gesagtes hell, der Satz, der gerade gesprochen wird, gelb, der Rest grau
-const cap = { you: "", parts: [], cur: -1, tail: "", hint: "" };
-function captionReset(you) { Object.assign(cap, { you: you || "", parts: [], cur: -1, tail: "", hint: "" }); renderCaption(); }
-function captionStatic(you, bot) {
-  Object.assign(cap, { you, parts: bot ? [bot] : [], cur: bot ? 1 : -1, tail: "", hint: bot ? "" : "Hey, ich bin Leo. Tipp unten auf den gelben Knopf und rede einfach los." });
-  renderCaption();
-}
+// Karaoke: Gesagtes hell, der Satz, der gerade läuft, im Gelb-Orange-Verlauf, der Rest grau
+const cap = { parts: [], cur: -1, tail: "" };
+function captionReset() { Object.assign(cap, { parts: [], cur: -1, tail: "" }); renderCaption(); }
 function captionPush(t) { cap.parts.push(t); renderCaption(); return cap.parts.length - 1; }
 function captionAt(i) { if (cap.cur !== i) { cap.cur = i; renderCaption(); } }
 function captionTail(t) { if (cap.tail !== t) { cap.tail = t; renderCaption(); } }
 function renderCaption() {
-  ui.capYou.replaceChildren();
-  if (cap.you) { ui.capYou.append("Du: "); const b = document.createElement("b"); b.textContent = cap.you; ui.capYou.append(b); }
-  const frag = [];
+  if (!liveBot) return;
   const span = (cls, t) => { const e = document.createElement("span"); e.className = cls; e.textContent = t; return e; };
-  if (cap.hint && !cap.parts.length) frag.push(span("cap-hint", cap.hint));
-  cap.parts.forEach((t, i) => frag.push(span(i < cap.cur ? "done" : i === cap.cur ? "now" : "next", (i ? " " : "") + t)));
+  const frag = cap.parts.map((t, i) => span(i < cap.cur ? "done" : i === cap.cur ? "now" : "next", (i ? " " : "") + t));
   if (cap.tail) frag.push(span("next", (cap.parts.length ? " " : "") + cap.tail));
-  ui.cap.replaceChildren(...frag);
+  liveBot.replaceChildren(...frag);
   const len = cap.parts.join(" ").length + cap.tail.length;
-  ui.cap.classList.toggle("long", len > 120);
-  ui.cap.classList.toggle("xlong", len > 260);
-  const box = ui.cap.parentElement;
-  const now = ui.cap.querySelector(".now");
-  if (now) box.scrollTop = Math.max(0, now.offsetTop - box.offsetTop - 60);
+  liveBot.classList.toggle("long", len > 110);
+  liveBot.classList.toggle("xlong", len > 240);
+  const now = liveBot.querySelector(".now");
+  if (now) ui.log.scrollTop = Math.max(0, now.offsetTop - ui.log.clientHeight * 0.35);
+  else scrollDown();
 }
 
 function renderMeta() {
   const voice =
-    cfg.tts === "zonos" && zonosReady ? `ZONOS3 HD · ${cfg.zvoice}` :
-    cfg.tts === "zonos" && zonosPromise ? `HD-Stimme startet${zonosPct ? ` (${zonosPct})` : ""} …` :
-    cfg.tts === "zonos" ? `HD-Stimme lädt${zonosPct ? ` (${zonosPct})` : ""} · bis dahin Phonon` :
+    cfg.tts === "zonos" && zonosReady ? `Wolfgang HD`.replace("Wolfgang", cfg.zvoice) :
+    cfg.tts === "zonos" ? `HD-Stimme startet${zonosPct ? ` (${zonosPct})` : ""} …` :
     cfg.tts === "phonon" ? `Phonon · ${cfg.voice}${voiceBackend ? ` (${voiceBackend})` : ""}` : "Browser-Stimme";
-  ui.meta.textContent = `${cfg.model || "kein Modell"} · ${voice}`;
+  ui.meta.textContent = `${voice}${cfg.search ? " · Websuche an" : ""}`;
 }
 
-// ---------- Equalizer & Licht ----------
-// Ruhe: sanfte Welle · du sprichst: folgt deinem Mikro · Leo denkt: Lauflicht · Leo spricht: folgt seiner Stimme
+// ---------- Nebel-Animation ----------
+// Ruhe: tief und ruhig · du sprichst: steigt mit deiner Lautstärke · Leo denkt: kreist · Leo spricht: atmet mit seiner Stimme
 let micLevel = 0;
 let playVis = null; // { env, fps, segs } der gerade laufenden Sprachdatei
-const eq = { c: $("#eq"), n: 29, bars: new Float32Array(29), w: 0, h: 0, t: 0 };
+const fogState = { lvl: 0, rise: 0.4 };
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-function eqFrame(ts) {
-  const c = eq.c, dpr = Math.min(2, devicePixelRatio || 1);
-  const w = c.clientWidth, h = c.clientHeight;
-  if (w !== eq.w || h !== eq.h) { eq.w = w; eq.h = h; c.width = w * dpr; c.height = h * dpr; }
-  const g = c.getContext("2d");
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.clearRect(0, 0, w, h);
-  const t = (eq.t = ts / 1000);
+function fogFrame(ts) {
+  const t = ts / 1000;
   let lvl = 0;
   if (state === "speaking" && playVis && !player.paused) {
     const i = Math.floor(player.currentTime * playVis.fps);
     lvl = playVis.env[Math.min(playVis.env.length - 1, Math.max(0, i))] || 0;
-    // Untertitel: welcher Satz läuft gerade?
     let seg = playVis.segs[0];
     for (const s of playVis.segs) if (player.currentTime >= s.start) seg = s;
     if (seg) captionAt(seg.idx);
-  } else if (state === "speaking") lvl = 0.35 + 0.25 * Math.sin(t * 9) * Math.sin(t * 3.7);
-  else if (state === "listening" && !micMuted) lvl = micLevel;
-  ui.glow.style.setProperty("--lvl", (state === "idle" ? 0 : state === "thinking" ? 0.25 : Math.min(1, lvl * 1.2)).toFixed(3));
-  const n = eq.n, gap = Math.max(3, w / n * 0.38), bw = Math.min(10, (w - gap * (n - 1)) / n);
-  const total = n * bw + (n - 1) * gap, x0 = (w - total) / 2, mid = h / 2, maxH = h * 0.92;
-  for (let k = 0; k < n; k++) {
-    const bell = Math.sin(Math.PI * (k + 0.5) / n);
-    let target;
-    if (reduceMotion) target = 0.12;
-    else if (state === "thinking") target = 0.12 + 0.4 * Math.max(0, Math.sin(t * 5 - k * 0.45)) * bell;
-    else if (state === "speaking" || state === "listening") {
-      const jitter = 0.55 + 0.45 * Math.abs(Math.sin(t * (6 + (k % 5)) + k * 1.7));
-      target = 0.06 + Math.min(1, lvl * 1.6) * bell * jitter;
-    } else target = 0.05 + 0.06 * (0.5 + 0.5 * Math.sin(t * 1.3 + k * 0.42)) * bell;
-    const cur = eq.bars[k];
-    eq.bars[k] = cur + (target - cur) * (target > cur ? 0.45 : 0.12);
-    const bh = Math.max(bw, eq.bars[k] * maxH);
-    const x = x0 + k * (bw + gap), y = mid - bh / 2;
-    const grd = g.createLinearGradient(0, y, 0, y + bh);
-    grd.addColorStop(0, "#FFE45C"); grd.addColorStop(1, "#FFB000");
-    g.globalAlpha = state === "idle" ? 0.35 + 0.4 * bell : 0.35 + 0.65 * bell;
-    g.fillStyle = grd;
-    g.beginPath();
-    g.roundRect ? g.roundRect(x, y, bw, bh, bw / 2) : g.rect(x, y, bw, bh);
-    g.fill();
-  }
-  g.globalAlpha = 1;
-  requestAnimationFrame(eqFrame);
+  } else if (state === "speaking") lvl = 0.45 + 0.25 * Math.sin(t * 8) * Math.sin(t * 3.1);
+  else if (state === "listening" && !micMuted) lvl = Math.min(1, micLevel * 1.3);
+  else if (state === "thinking") lvl = 0.3 + 0.15 * Math.sin(t * 4);
+  if (reduceMotion) lvl = 0;
+  const rise = state === "idle" ? 0.35 : state === "thinking" ? 0.62 : 0.58 + lvl * 0.42;
+  fogState.lvl += (lvl - fogState.lvl) * (lvl > fogState.lvl ? 0.5 : 0.12);
+  fogState.rise += (rise - fogState.rise) * 0.08;
+  ui.fog.style.setProperty("--lvl", fogState.lvl.toFixed(3));
+  ui.fog.style.setProperty("--rise", fogState.rise.toFixed(3));
+  requestAnimationFrame(fogFrame);
 }
-requestAnimationFrame(eqFrame);
-// Lautstärke-Verlauf einer Sprachdatei (50 Werte pro Sekunde) für den Equalizer
+requestAnimationFrame(fogFrame);
+// Lautstärke-Verlauf einer Sprachdatei (50 Werte pro Sekunde) für die Animation
 function envelope(a, rate) {
   const step = Math.round(rate / 50), env = new Float32Array(Math.ceil(a.length / step));
   let peak = 0.0001;
@@ -1046,13 +1002,13 @@ async function conversation(text) {
     full = clean(full).trim();
     history.push({ role: "assistant", content: full });
     answered = true;
-    liveBot = null;
     saveChat();
     updateCount();
     updateMemory(text, full);
 
     await sp.done();
     if (ctrl.signal.aborted) return;
+    captionAt(cap.parts.length);
     timing = {};
     setState(mic ? "listening" : "idle");
   } catch (err) {
@@ -1072,6 +1028,7 @@ async function conversation(text) {
     }
     console.error(err);
     log(`Fehler im Gespräch: ${err.message || err}`);
+    if (liveBot && !liveBot.textContent.trim()) liveBot.remove();
     if (!answered && history.at(-1)?.role === "user") history.pop();
     if (cfg.tts === "phonon" && String(err).match(/WebGPU|adapter|wasm|worker/i)) {
       cfg.tts = "browser";
@@ -1576,8 +1533,9 @@ function startZonos() {
     log(`HD-Stimme: ${st === "complete" ? "komplett auf dem Gerät" : st === "partial" ? "teilweise geladen – setze fort" : "noch nicht geladen"}`);
     if (st === "none") { loaderAsk(); return; }
     if (st === "partial") { downloadThenStart(); return; }
-    // Liegt schon komplett auf dem Gerät: im Hintergrund starten, der Chat ist sofort da.
-    getZonos().catch((e) => { log(`HD-Stimme Start-Fehler: ${e.message}`); setStatus(`HD-Stimme startet nicht: ${e.message}`, true); });
+    // Liegt schon komplett auf dem Gerät: aus dem Speicher starten. Bis die Stimme bereit ist, ist die App gesperrt.
+    loaderLoading(true);
+    getZonos().catch((e) => loaderFailed(e.message));
   });
 }
 startZonos();
@@ -1587,7 +1545,7 @@ addEventListener("pagehide", () => { if (!zonosReady) store.set("voice.zonosLoad
 // Schnelle Stimme gleich beim Öffnen laden (liegt mit auf der Website, danach im Gerätespeicher).
 if (cfg.tts === "phonon") {
   getPhonon()
-    .then(() => { if (state === "idle") setStatus("Bereit – tippen, um das Gespräch zu starten"); })
+    .then(() => { if (state === "idle") setState("idle"); })
     .catch((err) => {
       console.error(err);
       cfg.tts = "browser";
