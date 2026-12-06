@@ -4,6 +4,21 @@
 
 const $ = (s) => document.querySelector(s);
 
+// Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
+const APP_VERSION = 1;
+
+// Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
+const logLines = [];
+function log(msg) {
+  const t = new Date().toLocaleTimeString("de-DE");
+  logLines.push(`${t}  ${msg}`);
+  if (logLines.length > 60) logLines.shift();
+  const el = document.querySelector("#debug");
+  if (el && !el.hidden) el.textContent = logLines.join("\n");
+}
+window.addEventListener("error", (e) => log(`Fehler: ${e.message}`));
+window.addEventListener("unhandledrejection", (e) => log(`Fehler: ${e.reason?.message || e.reason}`));
+
 // ---------- Einstellungen ----------
 const PRESETS = {
   groq: { base: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b", keyUrl: "https://console.groq.com/keys", ph: "gsk_…" },
@@ -46,6 +61,7 @@ const ui = {
 };
 let state = "idle";
 function setState(s, text) {
+  if (s !== state) log(`Zustand: ${s}`);
   state = s;
   document.body.dataset.state = s;
   ui.end.hidden = s === "idle";
@@ -110,6 +126,7 @@ function getPhonon() {
     // Einmal still aufwärmen, damit die erste echte Antwort nicht auf das Einrichten warten muss.
     await tts.speak("Hallo.", { voice: cfg.voice }).catch(() => {});
     voiceBackend = tts.backend?.name === "webgpu" ? "Grafikchip" : "Prozessor";
+    log(`Stimme geladen: ${tts.backend?.name}${tts.backend?.threads ? `, ${tts.backend.threads} Kerne` : ""}`);
     renderMeta();
     return tts;
   })();
@@ -143,6 +160,7 @@ class PhononSpeaker {
     try {
       while (this.pending.length && !this.signal.aborted) {
         const text = this.pending.splice(0).join(" ");
+        log(`Vertone ${text.length} Zeichen`);
         const tts = await getPhonon();
         const speech = await tts.speak(text, { voice: cfg.voice, speed: cfg.speed, signal: this.signal });
         this.rate = speech.sampleRate;
@@ -178,8 +196,10 @@ class PhononSpeaker {
       this.next();
     };
     // Sicherheitsnetz: falls das Handy kein "Ende"-Signal schickt, nach der Laufzeit weitermachen
-    const guard = setTimeout(advance, (total / this.rate) * 1000 + 1500);
-    player.onended = player.onerror = advance;
+    const guard = setTimeout(() => { log("Audio-Ende kam nicht – weiter"); advance(); }, (total / this.rate) * 1000 + 1500);
+    log(`Spiele ${(total / this.rate).toFixed(1)} s Audio`);
+    player.onended = () => { log("Audio zu Ende"); advance(); };
+    player.onerror = () => { log(`Audio-Fehler: ${player.error?.message || player.error?.code}`); advance(); };
     player.src = url;
     player.play().catch((e) => {
       clearTimeout(guard);
@@ -249,19 +269,23 @@ function hearWebSpeech() {
         if (e.results[i].isFinal) final += t; else interim += t;
       }
       showYou((final + interim).trim(), !!interim);
+      log(`Erkannt: "${(final + interim).trim()}"`);
       // Nicht auf die lange Pause des Browsers warten: 0,7 s ohne neue Wörter = fertig gesprochen.
       clearTimeout(quiet);
       quiet = setTimeout(() => { timing.heard = performance.now(); r.stop(); }, SILENCE_MS);
     };
     r.onerror = (e) => {
+      log(`Spracherkennung Fehler: ${e.error}`);
       if (e.error === "no-speech" || e.error === "aborted") return;
       reject(new Error(e.error === "not-allowed" ? "Mikrofon nicht erlaubt" : `Spracherkennung: ${e.error}`));
     };
     // Wächter: kommt gar nichts an (z. B. weil das iPhone das Mikro ohne Tippen nicht freigibt),
     // nicht ewig hängen, sondern auf "Tippen zum Sprechen" zurückfallen.
-    const watchdog = setTimeout(() => { if (!final && !interim) r.abort(); }, 8000);
-    r.onend = () => { clearTimeout(quiet); clearTimeout(watchdog); stopEars = null; timing.heard ??= performance.now(); resolve((final || interim).trim()); };
+    const watchdog = setTimeout(() => { if (!final && !interim) { log("Nichts gehört – Zuhören abgebrochen"); r.abort(); } }, 8000);
+    r.onstart = () => log("Mikro an");
+    r.onend = () => { log(`Mikro aus (Text: "${(final || interim).trim()}")`); clearTimeout(quiet); clearTimeout(watchdog); stopEars = null; timing.heard ??= performance.now(); resolve((final || interim).trim()); };
     stopEars = () => r.stop();
+    log("Starte Zuhören");
     try { r.start(); } catch (e) { reject(new Error(`Spracherkennung: ${e.message}`)); }
   });
 }
@@ -414,6 +438,7 @@ async function conversation(typed, auto = false) {
   } catch (err) {
     if (ctrl.signal.aborted || err.name === "AbortError") return;
     console.error(err);
+    log(`Fehler im Gespräch: ${err.message || err}`);
     if (cfg.tts === "phonon" && String(err).match(/WebGPU|adapter|wasm|worker/i)) {
       cfg.tts = "browser";
       renderMeta();
@@ -552,3 +577,24 @@ if (cfg.tts === "phonon") {
       setStatus("Lokale Stimme läuft auf diesem Gerät nicht – ich nehme die Browser-Stimme.", true);
     });
 }
+
+// ---------- Version & Updates ----------
+$("#ver").textContent = `v${APP_VERSION}`;
+$("#ver").addEventListener("click", () => {
+  const el = $("#debug");
+  el.hidden = !el.hidden;
+  el.textContent = logLines.join("\n") || "Noch keine Einträge.";
+});
+log(`App v${APP_VERSION} gestartet · ${navigator.userAgent.match(/(iPhone|iPad|Android)[^;)]*/)?.[0] || "Desktop"} · isoliert: ${self.crossOriginIsolated}`);
+// Gibt es online eine neuere Version, einmal neu laden.
+fetch("version.json", { cache: "no-store" })
+  .then((r) => r.json())
+  .then(({ v }) => {
+    if (v > APP_VERSION) {
+      log(`Neue Version v${v} gefunden – lade neu`);
+      let tried = false;
+      try { tried = sessionStorage.getItem("voice.reload") === String(v); sessionStorage.setItem("voice.reload", String(v)); } catch {}
+      if (!tried) location.reload();
+    }
+  })
+  .catch(() => {});

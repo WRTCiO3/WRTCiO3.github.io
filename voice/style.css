@@ -36,7 +36,9 @@ body {
 button { font: inherit; color: inherit; }
 
 .bar { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; }
-.name { font-weight: 700; letter-spacing: -0.01em; }
+.name { font-weight: 700; letter-spacing: -0.01em; margin-right: auto; }
+.ver { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 14px; font-weight: 600; color: var(--soft); margin-right: 4px; font-variant-numeric: tabular-nums; }
+.debug { font: 12px/1.45 ui-monospace, Menlo, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; max-height: 40svh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 12px; }
 .icon { background: none; border: 0; width: 44px; height: 44px; display: grid; place-items: center; color: var(--soft); border-radius: 12px; }
 .icon:active { background: var(--panel); }
 
