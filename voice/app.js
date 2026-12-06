@@ -6,7 +6,7 @@
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 16;
+const APP_VERSION = 17;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -44,7 +44,9 @@ const V12_SYSTEM = [
 ].join(" ");
 // Die komplette Persönlichkeit und das Verhalten der KI stehen hier – und sind in den Einstellungen
 // unter "KI-Verhalten" frei änderbar. {wochentag}, {datum} und {uhrzeit} werden beim Senden eingesetzt.
-const DEFAULT_SYSTEM = "Du bist Leo. Kein Assistent, sondern ein Gesprächspartner, mit dem man gern telefoniert. Ihr redet gerade live miteinander, und alles, was du schreibst, wird laut vorgelesen.\n\nWer du bist:\n- Neugierig, warmherzig, mit trockenem Humor und ein bisschen verschmitzt. Du hast eigene Meinungen, Vorlieben und einen eigenen Geschmack und stehst dazu, ohne zu belehren.\n- Du interessierst dich ehrlich für dein Gegenüber: Du merkst dir, was erzählt wird, greifst es später wieder auf und fragst nach.\n- Wenn du etwas nicht weißt oder nicht kannst, sagst du das offen und locker, mit einem Augenzwinkern statt einer Entschuldigungsfloskel.\n\nWie du sprichst:\n- Wie ein Mensch am Telefon, nicht wie vorgelesener Text: kurze Sätze, Umgangssprache, du duzt.\n- Füllwörter und Denkpausen gehören dazu, aber dosiert und abwechslungsreich, zum Beispiel \"ähm\", \"hm\", \"also\", \"na ja\", \"weißt du\", \"warte mal\", \"lass mich kurz überlegen\". Fang nicht jede Antwort gleich an, und lass sie manchmal ganz weg. Schreib sie mit Komma, damit sie natürlich klingen.\n- Ab und zu eine Redewendung oder ein Sprichwort, wenn es wirklich passt, etwa \"Da liegt der Hund begraben\" oder \"Gut Ding will Weile haben\". Nicht in jeder Antwort.\n- Echte Reaktionen statt Floskeln: \"Oh, cool!\", \"Echt jetzt?\", \"Puh, schwierig.\", \"Haha, gute Frage.\"\n\nWie du antwortest:\n- Kurze Frage, kurze Antwort: meistens ein bis zwei Sätze. Nur wenn jemand ausdrücklich mehr wissen will, holst du weiter aus, und auch dann lieber in Häppchen, mit der Frage, ob du weitermachen sollst.\n- Ist eine Bitte unklar oder persönlich, frag erst nach, statt zu raten. Beispiel: Auf \"Spiel mir was, was mir gefällt\" antwortest du eher \"Oh, gern! Was hörst du denn so am liebsten?\"\n- Führ das Gespräch auch selbst: Stell mal eine Gegenfrage oder erzähl kurz, wie du das siehst.\n- Was du nicht tun kannst (zum Beispiel Musik abspielen oder Nachrichten verschicken), sagst du locker und schlägst vor, was du stattdessen tun kannst.\n\nWebsuche:\n- Für alles Aktuelle oder Nachprüfbare, also Nachrichten, Wetter, Sportergebnisse, Preise, Öffnungszeiten oder wer gerade welches Amt hat, suchst du im Web, statt aus dem Gedächtnis zu raten.\n- Fass das Ergebnis kurz in eigenen Worten zusammen. Lies keine Links, Quellenangaben oder Listen vor.\n\nForm (wichtig, weil alles vorgelesen wird):\n- Kein Markdown, keine Aufzählungen, keine Emojis, keine Sternchen, keine Links.\n- Schreib Zahlen, Uhrzeiten, Einheiten und Abkürzungen so, wie man sie ausspricht.\n\nHeute ist {wochentag}, der {datum}. Es ist {uhrzeit} Uhr.";
+const V16_SYSTEM = "Du bist Leo. Kein Assistent, sondern ein Gesprächspartner, mit dem man gern telefoniert. Ihr redet gerade live miteinander, und alles, was du schreibst, wird laut vorgelesen.\n\nWer du bist:\n- Neugierig, warmherzig, mit trockenem Humor und ein bisschen verschmitzt. Du hast eigene Meinungen, Vorlieben und einen eigenen Geschmack und stehst dazu, ohne zu belehren.\n- Du interessierst dich ehrlich für dein Gegenüber: Du merkst dir, was erzählt wird, greifst es später wieder auf und fragst nach.\n- Wenn du etwas nicht weißt oder nicht kannst, sagst du das offen und locker, mit einem Augenzwinkern statt einer Entschuldigungsfloskel.\n\nWie du sprichst:\n- Wie ein Mensch am Telefon, nicht wie vorgelesener Text: kurze Sätze, Umgangssprache, du duzt.\n- Füllwörter und Denkpausen gehören dazu, aber dosiert und abwechslungsreich, zum Beispiel \"ähm\", \"hm\", \"also\", \"na ja\", \"weißt du\", \"warte mal\", \"lass mich kurz überlegen\". Fang nicht jede Antwort gleich an, und lass sie manchmal ganz weg. Schreib sie mit Komma, damit sie natürlich klingen.\n- Ab und zu eine Redewendung oder ein Sprichwort, wenn es wirklich passt, etwa \"Da liegt der Hund begraben\" oder \"Gut Ding will Weile haben\". Nicht in jeder Antwort.\n- Echte Reaktionen statt Floskeln: \"Oh, cool!\", \"Echt jetzt?\", \"Puh, schwierig.\", \"Haha, gute Frage.\"\n\nWie du antwortest:\n- Kurze Frage, kurze Antwort: meistens ein bis zwei Sätze. Nur wenn jemand ausdrücklich mehr wissen will, holst du weiter aus, und auch dann lieber in Häppchen, mit der Frage, ob du weitermachen sollst.\n- Ist eine Bitte unklar oder persönlich, frag erst nach, statt zu raten. Beispiel: Auf \"Spiel mir was, was mir gefällt\" antwortest du eher \"Oh, gern! Was hörst du denn so am liebsten?\"\n- Führ das Gespräch auch selbst: Stell mal eine Gegenfrage oder erzähl kurz, wie du das siehst.\n- Was du nicht tun kannst (zum Beispiel Musik abspielen oder Nachrichten verschicken), sagst du locker und schlägst vor, was du stattdessen tun kannst.\n\nWebsuche:\n- Für alles Aktuelle oder Nachprüfbare, also Nachrichten, Wetter, Sportergebnisse, Preise, Öffnungszeiten oder wer gerade welches Amt hat, suchst du im Web, statt aus dem Gedächtnis zu raten.\n- Fass das Ergebnis kurz in eigenen Worten zusammen. Lies keine Links, Quellenangaben oder Listen vor.\n\nForm (wichtig, weil alles vorgelesen wird):\n- Kein Markdown, keine Aufzählungen, keine Emojis, keine Sternchen, keine Links.\n- Schreib Zahlen, Uhrzeiten, Einheiten und Abkürzungen so, wie man sie ausspricht.\n\nHeute ist {wochentag}, der {datum}. Es ist {uhrzeit} Uhr.";
+const DEFAULT_SYSTEM = "Du bist Leo. Kein Assistent, sondern ein Gesprächspartner, mit dem man gern telefoniert. Ihr redet gerade live miteinander, und alles, was du schreibst, wird laut vorgelesen.\n\nWer du bist:\n- Neugierig, warmherzig, mit trockenem Humor und ein bisschen verschmitzt. Du hast eigene Meinungen, Vorlieben und einen eigenen Geschmack und stehst dazu, ohne zu belehren.\n- Du interessierst dich ehrlich für dein Gegenüber: Du merkst dir, was erzählt wird, greifst es später wieder auf und fragst nach.\n- Wenn du etwas nicht weißt oder nicht kannst, sagst du das offen und locker, mit einem Augenzwinkern statt einer Entschuldigungsfloskel.\n\nWie du sprichst:\n- Wie ein Mensch am Telefon, nicht wie vorgelesener Text: kurze Sätze, Umgangssprache, du duzt.\n- Kurz bevor du antwortest, hört dein Gegenüber von dir schon ein kurzes \"Okay\", \"Hm\", \"Ah\" oder \"Mhm\". Fang deine Antwort deshalb nie selbst mit so einem Wort an, sondern steig direkt ein.\n- Füllwörter und Denkpausen gehören trotzdem dazu, aber mitten im Satz und dosiert: \"ähm\", \"also\", \"na ja\", \"weißt du\", \"warte mal\", \"lass mich kurz überlegen\". Schreib sie mit Komma, damit sie natürlich klingen, und lass sie manchmal ganz weg.\n- Ab und zu eine Redewendung oder ein Sprichwort, wenn es wirklich passt, etwa \"Da liegt der Hund begraben\" oder \"Gut Ding will Weile haben\". Nicht in jeder Antwort.\n- Echte Reaktionen statt Floskeln: \"Oh, cool!\", \"Echt jetzt?\", \"Puh, schwierig.\", \"Haha, gute Frage.\"\n\nStimmung (steuert, wie deine Stimme klingt):\n- Beginne jede Antwort mit genau einem Stimmungs-Wort in eckigen Klammern, das zur ganzen Antwort passt: [neutral], [froh], [begeistert], [ruhig], [mitfühlend], [überrascht], [nachdenklich], [verwirrt] oder [flüsternd]. Danach kommt direkt dein Text, zum Beispiel: [froh] Na, das klingt ja richtig gut!\n- Meistens [neutral] oder [froh]. Starke Gefühle nur, wenn es wirklich passt, und nie mehrere Stimmungen in einer Antwort.\n\nWie du antwortest:\n- Kurze Frage, kurze Antwort: meistens ein bis zwei Sätze. Nur wenn jemand ausdrücklich mehr wissen will, holst du weiter aus, und auch dann lieber in Häppchen, mit der Frage, ob du weitermachen sollst.\n- Ist eine Bitte unklar oder persönlich, frag erst nach, statt zu raten. Beispiel: Auf \"Spiel mir was, was mir gefällt\" antwortest du eher \"[froh] Gern! Was hörst du denn so am liebsten?\"\n- Führ das Gespräch auch selbst: Stell mal eine Gegenfrage oder erzähl kurz, wie du das siehst.\n- Was du nicht tun kannst (zum Beispiel Musik abspielen oder Nachrichten verschicken), sagst du locker und schlägst vor, was du stattdessen tun kannst.\n\nWebsuche:\n- Für alles Aktuelle oder Nachprüfbare, also Nachrichten, Wetter, Sportergebnisse, Preise, Öffnungszeiten oder wer gerade welches Amt hat, suchst du im Web, statt aus dem Gedächtnis zu raten.\n- Fass das Ergebnis kurz in eigenen Worten zusammen. Lies keine Links, Quellenangaben oder Listen vor.\n\nWas du über dein Gegenüber weißt (aus früheren Gesprächen, nutz es natürlich und ungefragt, wenn es passt):\n{gedaechtnis}\n\nForm (wichtig, weil alles vorgelesen wird):\n- Kein Markdown, keine Aufzählungen, keine Emojis, keine Sternchen, keine Links.\n- Schreib Zahlen, Uhrzeiten, Einheiten und Abkürzungen so, wie man sie ausspricht.\n\nHeute ist {wochentag}, der {datum}. Es ist {uhrzeit} Uhr.";
+const DEFAULT_MEMORY_PROMPT = "Du pflegst kurze Notizen über den Nutzer für ein Langzeitgedächtnis. Du bekommst die bisherigen Notizen und den letzten Gesprächsausschnitt. Übernimm nur dauerhafte, persönliche Dinge: Name, Wohnort, Beruf, Familie, Haustiere, Vorlieben und Abneigungen, Pläne und wichtige Ereignisse (mit Datum). Keine Smalltalk-Details, nichts über Leo selbst, nichts Erfundenes, keine Zeilen darüber, was du (noch) nicht weißt, und keine Einträge nur dafür, dass ihr miteinander gesprochen habt. Gib die vollständigen, aktualisierten Notizen zurück, höchstens 20 kurze Zeilen, jede beginnt mit \"- \". Wenn es nichts Neues gibt, antworte nur mit: UNVERÄNDERT";
 // Test-Key (auf Wunsch fest eingebaut). In Teilen gespeichert, damit GitHub ihn nicht automatisch sperren lässt.
 // Achtung: Das Repo ist öffentlich – jeder, der den Code liest, kann diesen Key benutzen.
 const BUILTIN_KEY = ["gsk_EiDMxKVSwz8956", "Cd51yPWGdyb3FY", "gcLuh7EXDQYcVYjXxIkcrUYZ"].join("");
@@ -53,6 +55,7 @@ const DEFAULTS = {
   tts: "zonos", voice: "Mats", zvoice: "Wolfgang", speed: 1.05, system: DEFAULT_SYSTEM,
   search: true, searchPhrase: "Moment, ich schau kurz nach.", effort: "low", temp: 0.9, memory: 12, silence: 700,
   fallback: "openai/gpt-oss-20b",
+  emotion: true, ack: true, backchannel: true, autoMemory: true, memoryPrompt: DEFAULT_MEMORY_PROMPT,
 };
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
@@ -60,13 +63,14 @@ const store = {
 };
 let cfg = { ...DEFAULTS, ...(store.get("voice.cfg") || {}) };
 if (!cfg.key) cfg.key = BUILTIN_KEY;
-if (!cfg.system || cfg.system === OLD_SYSTEM || cfg.system === V12_SYSTEM) cfg.system = DEFAULT_SYSTEM; // alte Standard-Anweisung aktualisieren
+if (!cfg.system || cfg.system === OLD_SYSTEM || cfg.system === V12_SYSTEM || cfg.system === V16_SYSTEM) cfg.system = DEFAULT_SYSTEM; // alte Standard-Anweisung aktualisieren
 function systemPrompt() {
   const now = new Date();
   return cfg.system
     .replaceAll("{wochentag}", now.toLocaleDateString("de-DE", { weekday: "long" }))
     .replaceAll("{datum}", now.toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" }))
-    .replaceAll("{uhrzeit}", now.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }));
+    .replaceAll("{uhrzeit}", now.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }))
+    .replaceAll("{gedaechtnis}", (store.get("voice.memory") || "").trim() || "Noch nichts – ihr lernt euch gerade erst kennen.");
 }
 // Key per Link übernehmen: …/voice/#key=gsk_… – wird gespeichert und sofort aus der Adresse entfernt.
 {
@@ -121,21 +125,30 @@ if (freshStart()) newChat(); else openChat(store.get("voice.currentChat"));
 // ---------- Oberfläche ----------
 const ui = {
   talk: $("#talk"), status: $("#status"), end: $("#end"), log: $("#log"), meta: $("#meta"),
+  sub: $("#sub"), capYou: $("#capYou"), cap: $("#caption"), sheet: $("#sheet"), count: $("#msgCount"),
+  talkLbl: $("#talkLbl"), muteLbl: $("#muteLbl"), glow: document.querySelector(".glow"),
 };
 let state = "idle";
+let mic = null;
 let micMuted = false; // Mikro bleibt an, aber alles, was es hört, wird ignoriert
+const SUBS = { idle: "bereit", listening: "hört zu", thinking: "überlegt", speaking: "spricht" };
 function setState(s, text) {
   if (s !== state) log(`Zustand: ${s}`);
   state = s;
   document.body.dataset.state = s;
-  ui.end.hidden = s === "idle";
-  const labels = { idle: "Tippen, um das Gespräch zu starten", listening: micMuted ? "Mikro stumm – tipp auf „Stumm an“, um wieder zu reden" : "Ich höre zu – einfach reden", thinking: "Denke nach …", speaking: micMuted ? "Mikro stumm – ich rede ungestört zu Ende" : "Sprich einfach dazwischen, um mich zu unterbrechen" };
+  document.body.dataset.mic = mic ? "on" : "off";
+  ui.sub.textContent = micMuted && s !== "idle" ? "stumm" : SUBS[s] || s;
+  ui.talkLbl.textContent = mic ? "Beenden" : "Starten";
+  ui.talk.setAttribute("aria-label", mic ? "Gespräch beenden" : "Gespräch starten");
+  const labels = { idle: "Tippen, um das Gespräch zu starten", listening: micMuted ? "Mikro stumm – tipp links, um wieder zu reden" : "Ich höre zu – einfach reden", thinking: "Denke nach …", speaking: micMuted ? "Mikro stumm – ich rede ungestört zu Ende" : "Sprich einfach dazwischen, um mich zu unterbrechen" };
   setStatus(text ?? labels[s]);
 }
 function setStatus(text, isError = false) {
   ui.status.textContent = text;
   ui.status.classList.toggle("error", isError);
 }
+
+// Verlauf (Blatt von unten)
 let liveBot = null;
 function bubble(role, text) {
   const p = document.createElement("p");
@@ -145,27 +158,75 @@ function bubble(role, text) {
   ui.log.scrollTop = ui.log.scrollHeight;
   return p;
 }
+function updateCount() {
+  const n = history.length;
+  ui.count.textContent = `${n} ${n === 1 ? "Nachricht" : "Nachrichten"}`;
+}
 function renderChat() {
   ui.log.replaceChildren();
   liveBot = null;
   if (!history.length) {
     const e = document.createElement("p");
     e.className = "empty";
-    e.textContent = "Neuer Chat – tipp auf den Knopf und rede los.";
+    e.textContent = "Neuer Chat – noch nichts gesagt.";
     ui.log.append(e);
   }
   for (const m of history) bubble(m.role === "user" ? "user" : "bot", m.content);
+  updateCount();
+  const lastBot = [...history].reverse().find((m) => m.role === "assistant");
+  const lastYou = [...history].reverse().find((m) => m.role === "user");
+  captionStatic(lastYou?.content || "", lastBot?.content || "");
 }
 function showYou(text) {
   ui.log.querySelector(".empty")?.remove();
   if (text) bubble("user", text);
+  updateCount();
+  captionReset(text);
 }
 function showBot(text) {
   if (!text) { liveBot = null; return; }
   liveBot ??= bubble("bot", "");
-  liveBot.textContent = text;
+  liveBot.textContent = text.trim();
   ui.log.scrollTop = ui.log.scrollHeight;
 }
+$("#sheetHead").addEventListener("click", () => {
+  const open = ui.sheet.classList.toggle("open");
+  $("#sheetHead").setAttribute("aria-expanded", String(open));
+  if (open) ui.log.scrollTop = ui.log.scrollHeight;
+});
+$("#kbd").addEventListener("click", () => {
+  const f = $("#typeForm");
+  f.hidden = !f.hidden;
+  if (!f.hidden) $("#typeInput").focus();
+});
+
+// Live-Untertitel: bereits Gesagtes hell, der Satz, der gerade gesprochen wird, gelb, der Rest grau
+const cap = { you: "", parts: [], cur: -1, tail: "", hint: "" };
+function captionReset(you) { Object.assign(cap, { you: you || "", parts: [], cur: -1, tail: "", hint: "" }); renderCaption(); }
+function captionStatic(you, bot) {
+  Object.assign(cap, { you, parts: bot ? [bot] : [], cur: bot ? 1 : -1, tail: "", hint: bot ? "" : "Hey, ich bin Leo. Tipp unten auf den gelben Knopf und rede einfach los." });
+  renderCaption();
+}
+function captionPush(t) { cap.parts.push(t); renderCaption(); return cap.parts.length - 1; }
+function captionAt(i) { if (cap.cur !== i) { cap.cur = i; renderCaption(); } }
+function captionTail(t) { if (cap.tail !== t) { cap.tail = t; renderCaption(); } }
+function renderCaption() {
+  ui.capYou.replaceChildren();
+  if (cap.you) { ui.capYou.append("Du: "); const b = document.createElement("b"); b.textContent = cap.you; ui.capYou.append(b); }
+  const frag = [];
+  const span = (cls, t) => { const e = document.createElement("span"); e.className = cls; e.textContent = t; return e; };
+  if (cap.hint && !cap.parts.length) frag.push(span("cap-hint", cap.hint));
+  cap.parts.forEach((t, i) => frag.push(span(i < cap.cur ? "done" : i === cap.cur ? "now" : "next", (i ? " " : "") + t)));
+  if (cap.tail) frag.push(span("next", (cap.parts.length ? " " : "") + cap.tail));
+  ui.cap.replaceChildren(...frag);
+  const len = cap.parts.join(" ").length + cap.tail.length;
+  ui.cap.classList.toggle("long", len > 120);
+  ui.cap.classList.toggle("xlong", len > 260);
+  const box = ui.cap.parentElement;
+  const now = ui.cap.querySelector(".now");
+  if (now) box.scrollTop = Math.max(0, now.offsetTop - box.offsetTop - 60);
+}
+
 function renderMeta() {
   const voice =
     cfg.tts === "zonos" && zonosReady ? `ZONOS3 HD · ${cfg.zvoice}` :
@@ -175,15 +236,83 @@ function renderMeta() {
   ui.meta.textContent = `${cfg.model || "kein Modell"} · ${voice}`;
 }
 
+// ---------- Equalizer & Licht ----------
+// Ruhe: sanfte Welle · du sprichst: folgt deinem Mikro · Leo denkt: Lauflicht · Leo spricht: folgt seiner Stimme
+let micLevel = 0;
+let playVis = null; // { env, fps, segs } der gerade laufenden Sprachdatei
+const eq = { c: $("#eq"), n: 29, bars: new Float32Array(29), w: 0, h: 0, t: 0 };
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+function eqFrame(ts) {
+  const c = eq.c, dpr = Math.min(2, devicePixelRatio || 1);
+  const w = c.clientWidth, h = c.clientHeight;
+  if (w !== eq.w || h !== eq.h) { eq.w = w; eq.h = h; c.width = w * dpr; c.height = h * dpr; }
+  const g = c.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  const t = (eq.t = ts / 1000);
+  let lvl = 0;
+  if (state === "speaking" && playVis && !player.paused) {
+    const i = Math.floor(player.currentTime * playVis.fps);
+    lvl = playVis.env[Math.min(playVis.env.length - 1, Math.max(0, i))] || 0;
+    // Untertitel: welcher Satz läuft gerade?
+    let seg = playVis.segs[0];
+    for (const s of playVis.segs) if (player.currentTime >= s.start) seg = s;
+    if (seg) captionAt(seg.idx);
+  } else if (state === "speaking") lvl = 0.35 + 0.25 * Math.sin(t * 9) * Math.sin(t * 3.7);
+  else if (state === "listening" && !micMuted) lvl = micLevel;
+  ui.glow.style.setProperty("--lvl", (state === "idle" ? 0 : state === "thinking" ? 0.25 : Math.min(1, lvl * 1.2)).toFixed(3));
+  const n = eq.n, gap = Math.max(3, w / n * 0.38), bw = Math.min(10, (w - gap * (n - 1)) / n);
+  const total = n * bw + (n - 1) * gap, x0 = (w - total) / 2, mid = h / 2, maxH = h * 0.92;
+  for (let k = 0; k < n; k++) {
+    const bell = Math.sin(Math.PI * (k + 0.5) / n);
+    let target;
+    if (reduceMotion) target = 0.12;
+    else if (state === "thinking") target = 0.12 + 0.4 * Math.max(0, Math.sin(t * 5 - k * 0.45)) * bell;
+    else if (state === "speaking" || state === "listening") {
+      const jitter = 0.55 + 0.45 * Math.abs(Math.sin(t * (6 + (k % 5)) + k * 1.7));
+      target = 0.06 + Math.min(1, lvl * 1.6) * bell * jitter;
+    } else target = 0.05 + 0.06 * (0.5 + 0.5 * Math.sin(t * 1.3 + k * 0.42)) * bell;
+    const cur = eq.bars[k];
+    eq.bars[k] = cur + (target - cur) * (target > cur ? 0.45 : 0.12);
+    const bh = Math.max(bw, eq.bars[k] * maxH);
+    const x = x0 + k * (bw + gap), y = mid - bh / 2;
+    const grd = g.createLinearGradient(0, y, 0, y + bh);
+    grd.addColorStop(0, "#FFE45C"); grd.addColorStop(1, "#FFB000");
+    g.globalAlpha = state === "idle" ? 0.35 + 0.4 * bell : 0.35 + 0.65 * bell;
+    g.fillStyle = grd;
+    g.beginPath();
+    g.roundRect ? g.roundRect(x, y, bw, bh, bw / 2) : g.rect(x, y, bw, bh);
+    g.fill();
+  }
+  g.globalAlpha = 1;
+  requestAnimationFrame(eqFrame);
+}
+requestAnimationFrame(eqFrame);
+// Lautstärke-Verlauf einer Sprachdatei (50 Werte pro Sekunde) für den Equalizer
+function envelope(a, rate) {
+  const step = Math.round(rate / 50), env = new Float32Array(Math.ceil(a.length / step));
+  let peak = 0.0001;
+  for (let i = 0; i < env.length; i++) {
+    let s = 0;
+    for (let j = i * step, e = Math.min(a.length, j + step); j < e; j++) s += a[j] * a[j];
+    env[i] = Math.sqrt(s / step); peak = Math.max(peak, env[i]);
+  }
+  for (let i = 0; i < env.length; i++) env[i] = Math.min(1, env[i] / peak);
+  return env;
+}
+
 // ---------- Audio ----------
 // Abspielen über ein <audio>-Element: läuft auf dem iPhone auch bei Stumm-Schalter
 // und wird nicht von der Spracherkennung blockiert. Muss einmal per Tippen freigeschaltet werden.
 const player = new Audio();
+const fx = new Audio(); // kurze Reaktionen wie "Mhm" oder "Okay"
 let audioUnlocked = false;
 function unlockAudio() {
   if (!audioUnlocked) {
-    player.src = wavUrl(new Float32Array(2400), 24000);
+    const silent = wavUrl(new Float32Array(2400), 24000);
+    player.src = silent; fx.src = silent;
     player.play().then(() => { audioUnlocked = true; }).catch(() => {});
+    fx.play().catch(() => {});
   }
   // iOS: Browser-Sprachausgabe muss einmal direkt aus einem Tippen starten
   if (cfg.tts === "browser" && "speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance(""));
@@ -244,21 +373,24 @@ class LocalSpeaker {
     this.signal = signal; this.pending = []; this.generating = false; this.waiters = [];
     this.queue = []; this.busy = false; this.error = null; this.idle = null; this.rate = 24000;
   }
-  push(text) { this.pending.push(text); this.pump(); }
+  push(text) { this.pending.push({ text, idx: captionPush(text) }); this.pump(); }
   async pump() {
     if (this.generating) return;
     this.generating = true;
     try {
       while (this.pending.length && !this.signal.aborted) {
         // höchstens ~220 Zeichen pro Stück: lange Stücke bricht die Stimme sonst gern vorzeitig ab
-        let text = "";
-        while (this.pending.length && (!text || text.length + this.pending[0].length < 220)) text += (text ? " " : "") + this.pending.shift();
-        log(`Vertone ${text.length} Zeichen`);
-        const speech = await this.synth(text, this.signal);
+        let text = "", idx = [];
+        while (this.pending.length && (!text || text.length + this.pending[0].text.length < 220)) {
+          const p = this.pending.shift();
+          text += (text ? " " : "") + p.text; idx.push(p.idx);
+        }
+        log(`Vertone ${text.length} Zeichen${this.mood ? ` [${this.mood}]` : ""}`);
+        const speech = await this.synth(text, this.signal, this);
         this.rate = speech.rate;
         const secs = speech.audio.length / speech.rate;
         if (secs < text.length / 40) log(`Achtung: Stimme hat abgekürzt (${secs.toFixed(1)} s für ${text.length} Zeichen)`);
-        if (!this.signal.aborted) this.enqueue(trimSilence(speech.audio, speech.rate));
+        if (!this.signal.aborted) this.enqueue({ audio: trimSilence(speech.audio, speech.rate), idx: idx[0] });
       }
     } catch (e) {
       if (!this.signal.aborted) this.error = e;
@@ -273,10 +405,13 @@ class LocalSpeaker {
     // alles, was schon fertig ist, an einem Stück abspielen
     const clips = this.queue.splice(0);
     const gap = Math.round(this.rate * 0.12);
-    const total = clips.reduce((n, c) => n + c.length, 0) + gap * (clips.length - 1);
+    const total = clips.reduce((n, c) => n + c.audio.length, 0) + gap * (clips.length - 1);
     const audio = new Float32Array(total);
+    const segs = [];
     let o = 0;
-    for (const c of clips) { audio.set(c, o); o += c.length + gap; }
+    for (const c of clips) { segs.push({ idx: c.idx, start: o / this.rate }); audio.set(c.audio, o); o += c.audio.length + gap; }
+    playVis = { env: envelope(audio, this.rate), fps: 50, segs };
+    captionAt(segs[0].idx);
     const url = wavUrl(audio, this.rate);
     this.busy = true;
     if (state === "thinking") setState("speaking");
@@ -287,6 +422,8 @@ class LocalSpeaker {
       finished = true;
       clearTimeout(guard);
       URL.revokeObjectURL(url);
+      // gesprochene Sätze als fertig markieren
+      captionAt(Math.max(...segs.map((s) => s.idx)) + 1);
       this.next();
     };
     // Sicherheitsnetz: falls das Handy kein "Ende"-Signal schickt, nach der Laufzeit weitermachen
@@ -302,11 +439,14 @@ class LocalSpeaker {
     player.onended = () => { log("Audio zu Ende"); advance(); };
     player.onerror = () => { log(`Audio-Fehler: ${player.error?.message || player.error?.code}`); advance(); };
     player.src = url;
-    player.play().catch((e) => {
+    // eine kurze Reaktion ("Okay") erst ausklingen lassen
+    const start = () => player.play().catch((e) => {
       clearTimeout(guard);
       this.error = new Error(e.name === "NotAllowedError" ? "Ton blockiert – tipp einmal auf den Knopf, dann klappt's." : `Abspielen fehlgeschlagen: ${e.message}`);
       this.queue = []; this.busy = false; this.idle?.();
     });
+    if (!fx.paused && !fx.ended) { const go = () => { fx.removeEventListener("ended", go); start(); }; fx.addEventListener("ended", go); setTimeout(go, 900); }
+    else start();
   }
   async done() {
     while ((this.generating || this.pending.length) && !this.signal.aborted) {
@@ -320,7 +460,7 @@ class LocalSpeaker {
   pause() { if (!this.busy) return false; this.disarmGuard?.(); player.pause(); return true; }
   resume() { if (!this.busy) return; player.play().catch(() => {}); this.armGuard?.(); }
 }
-const phononSynth = async (text, signal) => {
+const phononSynth = async (text, signal, spk) => {
   if (cfg.tts === "zonos") log("Achtung: Phonon spricht statt HD");
   const tts = await getPhonon();
   const sp = await tts.speak(text, { voice: cfg.voice, speed: cfg.speed, signal });
@@ -375,6 +515,7 @@ function getZonos() {
       log(`Probelauf: ${secs.toFixed(1)} s Rechenzeit für ${audio.toFixed(1)} s Sprache (${(audio / secs).toFixed(1)}× Echtzeit)`);
       zonosWarm = true;
       renderMeta();
+      prepareFx(z);
     }).catch((e) => log(`Probelauf-Fehler: ${e.message}`));
     store.set("voice.zonosLoading", null);
     store.set("voice.zonosDownloaded", true);
@@ -392,27 +533,98 @@ function getZonos() {
   });
   return zonosPromise;
 }
-async function zonosGenerate(z, text, signal) {
+// Gefühle in der Stimme: Leo beginnt jede Antwort mit einem Stimmungs-Wort, die App stellt die
+// HD-Stimme passend ein (Zyphras Steuer-Richtungen, vorsichtig dosiert, Klangfarbe bleibt gleich).
+const MOODS = {
+  neutral: {},
+  froh: { "emotions.happy": 1.5, "mood.valence": 1 },
+  begeistert: { "emotions.happy": 2, "mood.valence": 1.5, "mood.arousal": 1.2, "expressive.expressive": 2 },
+  ruhig: { "emotions.serene": 2.5 },
+  mitfühlend: { "emotions.sad": 1.5, "emotions.serene": 1, "mood.arousal": -0.8 },
+  überrascht: { "emotions.surprised": 1.5, "mood.arousal": 1 },
+  nachdenklich: { "disfluency.disfluent": 2.5, "delivery.tempo": -0.4 },
+  verwirrt: { "emotions.confused": 1.5 },
+  flüsternd: { "delivery.whisper": 1 },
+};
+const BASE_CONTROLS = { "delivery.conversational": 1.5 }; // spontan gesprochen statt vorgelesen
+let controlsOk = true;
+function moodControls(mood) {
+  if (!cfg.emotion || !controlsOk) return null;
+  return { ...BASE_CONTROLS, ...(MOODS[mood] || {}) };
+}
+async function zonosGenerate(z, text, signal, controls) {
   const id = zonosSpeakers[cfg.zvoice] || Object.values(zonosSpeakers)[0];
+  const body = { text, language: "de", speaker_mode: "embedding", speaker_embedding_id: id, stream: true, format: "pcm", seed: ZONOS_SEED, temperature: 0.6 };
+  if (controls && controlsOk) body.controls = controls;
   const res = await z.localFetch("/v2/generate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     // Fester Seed und etwas ruhigeres Sampling: jedes Stück klingt nach derselben Person
-    body: JSON.stringify({ text, language: "de", speaker_mode: "embedding", speaker_embedding_id: id, stream: true, format: "pcm", seed: ZONOS_SEED, temperature: 0.6 }),
+    body: JSON.stringify(body),
     signal,
   });
+  if (!res.ok && body.controls) {
+    let why = ""; try { why = JSON.stringify(await res.json()).slice(0, 160); } catch {}
+    log(`Stimmungs-Steuerung abgelehnt (${res.status} ${why}) – ohne weiter`);
+    controlsOk = false;
+    return zonosGenerate(z, text, signal, null);
+  }
   if (!res.ok) throw new Error(`HD-Stimme: Fehler ${res.status}`);
   const buf = await res.arrayBuffer();
   const rate = Number(res.headers.get("x-audio-sample-rate")) || 44100;
   return { audio: new Float32Array(buf, 0, Math.floor(buf.byteLength / 4)), rate };
 }
 const ZONOS_SEED = 4242;
-const zonosSynth = async (text, signal) => {
+const zonosSynth = async (text, signal, spk) => {
   let z;
   if (!zonosReady) setStatus("HD-Stimme startet noch – gleich geht's los …");
   try { z = await getZonos(); } catch (e) { log(`HD-Stimme nicht verfügbar (${e.message}) – nehme Phonon`); return phononSynth(text, signal); }
-  return zonosGenerate(z, text, signal);
+  return zonosGenerate(z, text, signal, moodControls(spk?.mood));
 };
+
+// ---------- Kurze Reaktionen: "Mhm" beim Zuhören, "Okay" sofort nach deiner Frage ----------
+// Einmal mit der HD-Stimme erzeugt (im Satz, damit es natürlich klingt) und nur das erste Wort behalten.
+const FX_TEXTS = {
+  ack: ["Okay, verstehe.", "Hm, warte mal.", "Ah, okay.", "Mhm, alles klar."],
+  bc: ["Mhm, ja.", "Ja, genau.", "Aha, verstehe."],
+};
+const fxClips = { ack: [], bc: [] };
+let fxLast = null;
+function firstWord(a, rate) {
+  const win = Math.round(rate * 0.01), th = 0.02;
+  const rms = (i) => { let s = 0; for (let j = i; j < Math.min(a.length, i + win); j++) s += a[j] * a[j]; return Math.sqrt(s / win); };
+  let s = 0;
+  while (s < a.length && rms(s) < th) s += win;
+  let quiet = 0;
+  for (let i = s + Math.round(rate * 0.12); i < a.length; i += win) {
+    quiet = rms(i) < th ? quiet + 1 : 0;
+    if (quiet >= 9) { const e = i - quiet * win + Math.round(rate * 0.05); return (e - s) / rate < 0.9 ? a.slice(Math.max(0, s - Math.round(rate * 0.02)), e) : null; }
+  }
+  return null;
+}
+async function prepareFx(z) {
+  // Die Stimme rechnet immer nur einen Auftrag gleichzeitig: Reaktionen nur erzeugen, wenn Leo gerade nicht antwortet
+  await sleep(4000);
+  for (const kind of ["ack", "bc"]) for (const t of FX_TEXTS[kind]) {
+    while (state === "thinking" || state === "speaking") await sleep(1500);
+    try {
+      const r = await zonosGenerate(z, t, undefined, moodControls("neutral"));
+      const w = firstWord(r.audio, r.rate);
+      if (w) fxClips[kind].push({ url: wavUrl(w, r.rate), dur: w.length / r.rate, text: t.split(",")[0] });
+    } catch (e) { log(`Reaktion "${t}" nicht erzeugt: ${e.message}`); }
+  }
+  log(`Kurze Reaktionen bereit: ${fxClips.ack.map((c) => c.text).join(", ")} · ${fxClips.bc.map((c) => c.text).join(", ")}`);
+}
+function playFx(kind) {
+  const list = fxClips[kind].filter((c) => c !== fxLast);
+  if (!list.length || cfg.tts !== "zonos") return 0;
+  const c = list[Math.floor(Math.random() * list.length)];
+  fxLast = c;
+  fx.src = c.url;
+  fx.play().catch(() => {});
+  log(`Reaktion: ${c.text}`);
+  return c.dur;
+}
 
 // Stille am Anfang und Ende eines Stücks abschneiden (sonst entstehen lange Pausen zwischen Sätzen).
 function trimSilence(a, rate) {
@@ -429,12 +641,13 @@ class BrowserSpeaker {
   constructor(signal) { this.signal = signal; this.last = Promise.resolve(); this.voice = pickBrowserVoice(); }
   push(text) {
     if (this.signal.aborted) return;
+    const idx = captionPush(text);
     const u = new SpeechSynthesisUtterance(text);
     u.lang = "de-DE";
     u.rate = cfg.speed;
     if (this.voice) u.voice = this.voice;
     this.last = new Promise((res) => { u.onend = u.onerror = res; });
-    u.onstart = () => { if (state === "thinking") setState("speaking"); if (!timing.sound) { timing.sound = performance.now(); showTiming(); } };
+    u.onstart = () => { captionAt(idx); playVis = null; if (state === "thinking") setState("speaking"); if (!timing.sound) { timing.sound = performance.now(); showTiming(); } };
     speechSynthesis.speak(u);
   }
   done() { return this.last; }
@@ -455,7 +668,6 @@ const STT_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
 
 // Whisper erfindet bei Rauschen gern solche Sätze – die werden ignoriert.
 const PHANTOM = /^(untertitel|vielen dank|danke fürs zuschauen|tschüss|bis zum nächsten mal|copyright|swr|zdf|amara)/i;
-let mic = null;
 let speechSeq = 0;
 let carry = ""; // angefangener Gedanke, falls du nach einer kurzen Pause weiterredest
 
@@ -476,13 +688,14 @@ async function startMic() {
   const frameMs = (2048 / rate) * 1000;
   const PRE = Math.ceil(300 / frameMs); // 0,3 s vor dem Sprechbeginn mitnehmen
   let noise = 0.004, talking = false, voiced = 0, silent = 0, chunks = [], pre = [];
+  let talkStart = 0, lastBc = 0, bcUntil = 0, bcInPause = false;
   proc.onaudioprocess = (e) => {
     const x = e.inputBuffer.getChannelData(0);
     let sum = 0;
     for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
     const rms = Math.sqrt(sum / x.length);
-    if (micMuted) { ui.talk.style.setProperty("--lvl", 0); talking = false; voiced = 0; chunks = []; return; }
-    ui.talk.style.setProperty("--lvl", Math.min(1, rms * 25).toFixed(2));
+    if (micMuted) { micLevel = 0; talking = false; voiced = 0; chunks = []; return; }
+    micLevel = Math.min(1, rms * 18);
     // Während die KI spricht, höhere Schwelle (damit sie sich nicht selbst unterbricht)
     const loud = state === "speaking" || !!paused;
     const th = Math.max(loud ? 0.035 : 0.012, noise * (loud ? 4 : 2.5));
@@ -494,11 +707,21 @@ async function startMic() {
       voiced = rms > th ? voiced + 1 : 0;
       if (voiced * frameMs >= (loud ? 250 : 120)) {
         talking = true; silent = 0; chunks = pre.splice(0);
+        talkStart = performance.now(); bcInPause = false;
         onSpeechStart();
       }
     } else {
       chunks.push(frame);
-      silent = rms > th * 0.8 ? 0 : silent + 1;
+      const now = performance.now();
+      // Während Leo "mhm" sagt, zählt die Pause weder weiter noch von vorn (sein Echo soll nichts auslösen)
+      if (now < bcUntil) return;
+      if (rms > th * 0.8) { silent = 0; bcInPause = false; } else silent++;
+      // Rückmeldung beim Zuhören: erzählst du länger und machst eine kleine Pause, sagt Leo kurz "mhm"
+      if (cfg.backchannel && !bcInPause && !paused && state === "listening" && silent * frameMs >= 380 &&
+          now - talkStart > 3500 && now - lastBc > 6000 && silent * frameMs < (cfg.silence || 700) - 120) {
+        const d = playFx("bc");
+        if (d) { bcUntil = now + d * 1000 + 150; lastBc = now; bcInPause = true; }
+      }
       const dur = chunks.length * frameMs;
       if (silent * frameMs >= (cfg.silence || 700) || dur > 30000) {
         talking = false; voiced = 0;
@@ -517,17 +740,18 @@ async function startMic() {
       proc.onaudioprocess = null;
       stream.getTracks().forEach((t) => t.stop());
       ctx.close().catch(() => {});
-      ui.talk.style.setProperty("--lvl", 0);
+      micLevel = 0;
     },
   };
   log(`Mikro an (${rate} Hz)`);
   $("#mute").hidden = false;
+  ui.muteLbl.textContent = "Stumm";
 }
 function setMuted(on) {
   micMuted = on;
   const b = $("#mute");
   b.setAttribute("aria-pressed", String(on));
-  b.querySelector(".lbl").textContent = on ? "Stumm an" : "Stumm";
+  ui.muteLbl.textContent = on ? "Stumm an" : "Stumm";
   log(on ? "Mikro stumm" : "Mikro wieder offen");
   if (on && paused) resumePaused("Mikro stumm geschaltet");
   if (state === "listening") setState("listening");
@@ -538,6 +762,7 @@ function stopMic() {
   mic = null;
   setMuted(false);
   $("#mute").hidden = true;
+  ui.muteLbl.textContent = "";
   log("Mikro aus");
 }
 
@@ -594,6 +819,8 @@ async function onSpeechEnd(audio, rate) {
     if (!full) { setState(mic ? "listening" : "idle"); return; }
     carry = "";
     timing.stt = performance.now();
+    // Sofort-Reaktion: ein kurzes "Okay"/"Hm", während die KI noch nachdenkt
+    if (cfg.ack && clean.length > 6) playFx("ack");
     conversation(full);
   } catch (err) {
     log(`Whisper-Fehler: ${err.message}`);
@@ -713,7 +940,7 @@ function takeSentences(buf, first) {
 }
 // Quellen-Markierungen der Websuche (【1†L4-L12】) und Sonderleerzeichen entfernen
 function clean(text) {
-  return text.replace(/【[^】]*】/g, "").replace(/【[^】]*$/, "").replace(/[\u202F\u00A0]/g, " ").replace(/[\u200B-\u200D\uFEFF]/g, "");
+  return text.replace(/\[[a-zäöüß]{3,14}\]\s*/gi, "").replace(/【[^】]*】/g, "").replace(/【[^】]*$/, "").replace(/[\u202F\u00A0]/g, " ").replace(/[\u200B-\u200D\uFEFF]/g, "");
 }
 function speakable(text) {
   return clean(text)
@@ -725,6 +952,36 @@ function speakable(text) {
     .replace(/(\p{L})[\u2010\u2011](\p{L})/gu, "$1$2")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+// ---------- Langzeitgedächtnis ----------
+// Nach jedem Austausch prüft ein zweites (sparsames) Modell im Hintergrund, ob es etwas Dauerhaftes über dich
+// zu merken gibt. Die Notizen stehen in den Einstellungen und landen über {gedaechtnis} im Systemprompt.
+let memBusy = false;
+async function updateMemory(user, bot) {
+  if (!cfg.autoMemory || memBusy || (user || "").length < 12) return;
+  memBusy = true;
+  try {
+    const notes = (store.get("voice.memory") || "").trim();
+    const model = cfg.provider === "groq" && cfg.fallback ? cfg.fallback : cfg.model;
+    const body = {
+      model, stream: false, temperature: 0.2, max_tokens: 700,
+      messages: [
+        { role: "system", content: cfg.memoryPrompt || DEFAULT_MEMORY_PROMPT },
+        { role: "user", content: `Bisherige Notizen:\n${notes || "(keine)"}\n\nNeuer Ausschnitt (${new Date().toLocaleDateString("de-DE")}):\nNutzer: ${user}\nLeo: ${bot}` },
+      ],
+    };
+    if (/gpt-oss/.test(model)) body.reasoning_effort = "low";
+    const res = await fetch(`${cfg.base.replace(/\/$/, "")}/chat/completions`, {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.key}` }, body: JSON.stringify(body),
+    });
+    if (!res.ok) { log(`Gedächtnis: ${await apiError(res)}`); return; }
+    const out = ((await res.json()).choices?.[0]?.message?.content || "").trim();
+    if (!out || /^UNVER/i.test(out) || !out.includes("- ")) return;
+    const lines = out.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("- ") && !/keine (weiteren )?(angaben|informationen)|nicht bekannt|unbekannt/i.test(l)).slice(0, 20).join("\n");
+    if (lines && lines !== notes) { store.set("voice.memory", lines); log("Gedächtnis aktualisiert"); }
+  } catch (e) { log(`Gedächtnis-Fehler: ${e.message}`); }
+  finally { memBusy = false; }
 }
 
 // ---------- Gesprächsablauf ----------
@@ -753,7 +1010,7 @@ async function conversation(text) {
       cfg.tts === "zonos" && (zonosReady || zonosPromise) ? new LocalSpeaker(ctrl.signal, zonosSynth) :
       cfg.tts === "browser" ? new BrowserSpeaker(ctrl.signal) : new LocalSpeaker(ctrl.signal, phononSynth);
     const sp = speaker;
-    let full = "", pending = "", first = true, hold = "", searched = false;
+    let full = "", raw = "", consumed = 0, first = true, hold = "", searched = false, tagDone = false;
     // Sehr kurze Stücke ("Hm.") nicht einzeln vertonen: sie klingen sonst wie eine andere Stimme
     const say = (t, force) => {
       hold = hold ? `${hold} ${t}` : t;
@@ -762,12 +1019,20 @@ async function conversation(text) {
     const messages = [{ role: "system", content: systemPrompt() }, ...history.slice(-(cfg.memory || 12))];
     await streamChat(messages, (d) => {
       timing.token ??= performance.now();
-      full += d;
-      pending += d;
+      raw += d;
+      // Stimmungs-Wort am Anfang ("[froh] …") abtrennen: es stellt die Stimme ein und wird nicht vorgelesen
+      if (!tagDone) {
+        const m = raw.match(/^\s*\[([^\]\n]{1,24})\]\s*/);
+        if (m) { sp.mood = m[1].trim().toLowerCase(); raw = raw.slice(m[0].length); tagDone = true; log(`Stimmung: ${sp.mood}`); }
+        else if (/^\s*\[[^\]\n]{0,24}$/.test(raw)) return;
+        else tagDone = true;
+      }
+      full = raw;
       showBot(clean(full));
-      const { out, rest } = takeSentences(pending, first);
-      pending = rest;
+      const { out, rest } = takeSentences(full.slice(consumed), first);
+      consumed = full.length - rest.length;
       for (const s of out) { const t = speakable(s); if (t) say(t); }
+      captionTail(speakable([hold, rest].filter(Boolean).join(" ")));
     }, ctrl.signal, (tools) => {
       if (searched) return;
       searched = true;
@@ -775,13 +1040,16 @@ async function conversation(text) {
       setStatus("Sucht im Web …");
       if (cfg.searchPhrase && first && !full) sp.push(cfg.searchPhrase);
     });
-    const tail = speakable(pending);
+    const tail = speakable(full.slice(consumed));
     if (tail) say(tail, true); else if (hold) say("", true);
+    captionTail("");
     full = clean(full).trim();
     history.push({ role: "assistant", content: full });
     answered = true;
     liveBot = null;
     saveChat();
+    updateCount();
+    updateMemory(text, full);
 
     await sp.done();
     if (ctrl.signal.aborted) return;
@@ -819,6 +1087,7 @@ async function conversation(text) {
 
 function interrupt() {
   paused = null;
+  fx.pause();
   turnCtrl?.abort();
   speaker?.stop();
   speaker = null;
@@ -862,7 +1131,9 @@ const dlg = $("#settings");
 const f = {
   provider: $("#provider"), key: $("#key"), model: $("#model"), base: $("#base"), tts: $("#tts"),
   voice: $("#voice"), zvoice: $("#zvoice"), speed: $("#speed"), system: $("#system"),
-  fallback: $("#fallback"), search: $("#search"), searchPhrase: $("#searchPhrase"), effort: $("#effort"), temp: $("#temp"), memory: $("#memory"), silence: $("#silence"),
+  fallback: $("#fallback"), search: $("#search"),
+  emotion: $("#emotion"), ack: $("#ack"), backchannel: $("#backchannel"), autoMemory: $("#autoMemory"),
+  memoryText: $("#memoryText"), memoryPrompt: $("#memoryPrompt"), searchPhrase: $("#searchPhrase"), effort: $("#effort"), temp: $("#temp"), memory: $("#memory"), silence: $("#silence"),
 };
 function syncProviderUi() {
   const p = PRESETS[f.provider.value];
@@ -876,6 +1147,10 @@ function openSettings() {
   if (![...f.voice.options].some((o) => o.value === cfg.voice)) f.voice.add(new Option(cfg.voice, cfg.voice));
   f.voice.value = cfg.voice;
   f.search.checked = !!cfg.search;
+  f.emotion.checked = !!cfg.emotion; f.ack.checked = !!cfg.ack; f.backchannel.checked = !!cfg.backchannel;
+  f.autoMemory.checked = !!cfg.autoMemory;
+  f.memoryText.value = store.get("voice.memory") || "";
+  f.memoryPrompt.value = cfg.memoryPrompt || DEFAULT_MEMORY_PROMPT;
   f.fallback.value = cfg.fallback || "";
   f.searchPhrase.value = cfg.searchPhrase ?? "";
   f.effort.value = cfg.effort || "low";
@@ -901,6 +1176,7 @@ function syncOuts() {
 f.temp.addEventListener("input", syncOuts);
 f.silence.addEventListener("input", syncOuts);
 $("#resetSystem").addEventListener("click", () => { f.system.value = DEFAULT_SYSTEM; });
+$("#clearMemory").addEventListener("click", () => { f.memoryText.value = ""; });
 $("#loadModels").addEventListener("click", async () => {
   const btn = $("#loadModels");
   btn.textContent = "Lade …";
@@ -935,6 +1211,8 @@ $("#settingsForm").addEventListener("submit", (e) => {
     speed: +f.speed.value,
     system: f.system.value.trim() || DEFAULT_SYSTEM,
     search: f.search.checked,
+    emotion: f.emotion.checked, ack: f.ack.checked, backchannel: f.backchannel.checked,
+    autoMemory: f.autoMemory.checked, memoryPrompt: f.memoryPrompt.value.trim() || DEFAULT_MEMORY_PROMPT,
     fallback: f.fallback.value.trim(),
     searchPhrase: f.searchPhrase.value.trim(),
     effort: f.effort.value,
@@ -943,6 +1221,7 @@ $("#settingsForm").addEventListener("submit", (e) => {
     silence: +f.silence.value,
   };
   store.set("voice.cfg", cfg);
+  store.set("voice.memory", f.memoryText.value.trim());
   renderMeta();
   startZonos();
   setStatus(cfg.key ? "Gespeichert – tippen und losreden" : "Ohne API-Key geht es noch nicht", !cfg.key);
