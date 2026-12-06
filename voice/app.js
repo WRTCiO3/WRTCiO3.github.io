@@ -104,7 +104,7 @@ function getPhonon() {
     const tts = await Phonon.load({
       model: "phonon-40m-de",
       backend: new URLSearchParams(location.search).get("tts") === "cpu" ? "cpu" : "auto", // ?tts=cpu zum Testen
-      progress: (p) => { if (p < 100) setStatus(`Stimme wird geladen … ${Math.round(p)} %`); },
+      progress: (p) => { if (p < 100) setStatus(`Stimme wird einmalig geladen … ${Math.round(p)} %`); },
     });
     fillVoices(tts.voices);
     // Einmal still aufwärmen, damit die erste echte Antwort nicht auf das Einrichten warten muss.
@@ -487,7 +487,12 @@ if (lastBot) showBot(lastBot.content);
 if (!cfg.key) setStatus("Zuerst oben rechts den API-Key eintragen");
 if (!SR && !navigator.mediaDevices?.getUserMedia) setStatus("Kein Mikrofon verfügbar – du kannst unten tippen.");
 
-// Stimme gleich beim Öffnen laden (liegt mit auf der Website, danach im Browser-Cache).
+// Stimmmodell dauerhaft auf dem Gerät halten: Service Worker + Bitte um festen Speicher,
+// damit der Browser den Speicher nicht von selbst wieder leert.
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch((e) => console.warn("SW", e));
+navigator.storage?.persist?.().catch(() => {});
+
+// Stimme gleich beim Öffnen laden (liegt mit auf der Website, danach im Gerätespeicher).
 if (cfg.tts === "phonon") {
   getPhonon()
     .then(() => { if (state === "idle") setStatus("Bereit – tippen und losreden"); })
