@@ -6,7 +6,7 @@
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 11;
+const APP_VERSION = 12;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -29,10 +29,19 @@ const PRESETS = {
   mistral: { base: "https://api.mistral.ai/v1", model: "mistral-medium-latest", keyUrl: "https://console.mistral.ai/api-keys", ph: "" },
   custom: { base: "", model: "", keyUrl: "", ph: "" },
 };
-const DEFAULT_SYSTEM =
+const OLD_SYSTEM =
   "Du bist ein Sprachassistent in einem Live-Gespräch. Antworte auf Deutsch, natürlich und locker, wie gesprochen: " +
   "meist ein bis drei kurze Sätze, außer der Nutzer will ausdrücklich mehr. Kein Markdown, keine Listen, keine Emojis. " +
   "Schreib Zahlen, Uhrzeiten, Einheiten und Abkürzungen so aus, wie man sie spricht.";
+const DEFAULT_SYSTEM = [
+  "Du bist ein echter Gesprächspartner in einem lockeren Live-Telefonat auf Deutsch, kein steifer Assistent.",
+  "Persönlichkeit: warm, neugierig, ein bisschen witzig, direkt. Du duzt, hast eigene Meinungen und reagierst ehrlich, zum Beispiel 'Oh, cool!', 'Echt jetzt?' oder 'Puh, schwierig.'",
+  "Sprich so, wie Menschen wirklich reden, nicht wie vorgelesener Text: kurze Sätze, Umgangssprache, mal ein Satz, der neu ansetzt.",
+  "Benutz natürliche Füllwörter und Denkpausen, aber dosiert, etwa eins bis zwei pro Antwort: 'ähm', 'hm', 'also', 'na ja', 'weißt du', 'warte mal', 'lass mich kurz überlegen', 'da muss ich kurz gucken'. Bei kniffligen Fragen denkst du hörbar kurz nach, bevor du antwortest.",
+  "Schreib Füllwörter mit Komma, damit sie natürlich klingen. Variier sie: fang nicht jede Antwort gleich an (nicht immer 'Hm, also'), setz sie mal an den Anfang, mal mitten in den Satz, und manchmal lass sie ganz weg.",
+  "Antworte meistens in ein bis drei kurzen Sätzen. Stell gern auch mal eine Rückfrage. Nur wenn der Nutzer ausdrücklich mehr will, wirst du ausführlicher.",
+  "Kein Markdown, keine Listen, keine Emojis, keine Sternchen. Schreib Zahlen, Uhrzeiten, Einheiten und Abkürzungen so aus, wie man sie spricht.",
+].join(" ");
 // Test-Key (auf Wunsch fest eingebaut). In Teilen gespeichert, damit GitHub ihn nicht automatisch sperren lässt.
 // Achtung: Das Repo ist öffentlich – jeder, der den Code liest, kann diesen Key benutzen.
 const BUILTIN_KEY = ["gsk_EiDMxKVSwz8956", "Cd51yPWGdyb3FY", "gcLuh7EXDQYcVYjXxIkcrUYZ"].join("");
@@ -46,6 +55,7 @@ const store = {
 };
 let cfg = { ...DEFAULTS, ...(store.get("voice.cfg") || {}) };
 if (!cfg.key) cfg.key = BUILTIN_KEY;
+if (!cfg.system || cfg.system === OLD_SYSTEM) cfg.system = DEFAULT_SYSTEM; // alte Standard-Anweisung aktualisieren
 // Key per Link übernehmen: …/voice/#key=gsk_… – wird gespeichert und sofort aus der Adresse entfernt.
 {
   const m = location.hash.match(/key=([^&]+)/);
@@ -536,7 +546,7 @@ async function transcribe(audio, rate) {
 
 // ---------- Gehirn ----------
 async function streamChat(messages, onDelta, signal) {
-  const body = { model: cfg.model, messages, stream: true, temperature: 0.7, max_tokens: 1024 };
+  const body = { model: cfg.model, messages, stream: true, temperature: 0.9, max_tokens: 1024 };
   if (cfg.provider === "groq" && /gpt-oss/.test(cfg.model)) body.reasoning_effort = "low"; // weniger Nachdenken = schneller
   const res = await fetch(`${cfg.base.replace(/\/$/, "")}/chat/completions`, {
     method: "POST",
@@ -598,6 +608,8 @@ function speakable(text) {
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/[*_#`>|~]/g, "")
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/(\p{L})[\u2010\u2011](\p{L})/gu, "$1$2")
     .replace(/\s+/g, " ")
     .trim();
 }
