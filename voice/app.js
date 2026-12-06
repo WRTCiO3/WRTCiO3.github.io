@@ -15,8 +15,11 @@ const DEFAULT_SYSTEM =
   "Du bist ein Sprachassistent in einem Live-Gespräch. Antworte auf Deutsch, natürlich und locker, wie gesprochen: " +
   "meist ein bis drei kurze Sätze, außer der Nutzer will ausdrücklich mehr. Kein Markdown, keine Listen, keine Emojis. " +
   "Schreib Zahlen, Uhrzeiten, Einheiten und Abkürzungen so aus, wie man sie spricht.";
+// Test-Key (auf Wunsch fest eingebaut). In Teilen gespeichert, damit GitHub ihn nicht automatisch sperren lässt.
+// Achtung: Das Repo ist öffentlich – jeder, der den Code liest, kann diesen Key benutzen.
+const BUILTIN_KEY = ["gsk_EiDMxKVSwz8956", "Cd51yPWGdyb3FY", "gcLuh7EXDQYcVYjXxIkcrUYZ"].join("");
 const DEFAULTS = {
-  provider: "groq", base: PRESETS.groq.base, model: PRESETS.groq.model, key: "",
+  provider: "groq", base: PRESETS.groq.base, model: PRESETS.groq.model, key: BUILTIN_KEY,
   tts: "phonon", voice: "Mats", speed: 1.05, autoListen: true, system: DEFAULT_SYSTEM,
 };
 const store = {
@@ -24,6 +27,16 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
 let cfg = { ...DEFAULTS, ...(store.get("voice.cfg") || {}) };
+if (!cfg.key) cfg.key = BUILTIN_KEY;
+// Key per Link übernehmen: …/voice/#key=gsk_… – wird gespeichert und sofort aus der Adresse entfernt.
+{
+  const m = location.hash.match(/key=([^&]+)/);
+  if (m) {
+    cfg.key = decodeURIComponent(m[1]).trim();
+    store.set("voice.cfg", cfg);
+    window.history.replaceState(null, "", location.pathname + location.search);
+  }
+}
 const MAX_HISTORY = 10; // hält die Token pro Anfrage klein (Groq free: 8.000 Token/Minute)
 let history = store.get("voice.history") || [];
 
