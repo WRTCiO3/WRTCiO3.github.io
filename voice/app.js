@@ -6,7 +6,7 @@
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 7;
+const APP_VERSION = 8;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -16,6 +16,8 @@ function log(msg) {
   if (logLines.length > 60) logLines.shift();
   const el = document.querySelector("#debug");
   if (el && !el.hidden) el.textContent = logLines.join("\n");
+  const ll = document.querySelector("#ldLog");
+  if (ll && !ll.hidden) ll.textContent = logLines.slice(-20).join("\n");
 }
 window.addEventListener("error", (e) => log(`Fehler: ${e.message}`));
 window.addEventListener("unhandledrejection", (e) => log(`Fehler: ${e.reason?.message || e.reason}`));
@@ -258,6 +260,7 @@ function getZonos() {
       if (p.total && p.loaded >= p.total && !store.get("voice.zonosLoading")) store.set("voice.zonosLoading", Date.now());
       renderMeta();
     }, { base: ZONOS_BASE });
+    setPhase("Stimmen werden vorbereitet …");
     const { speakers } = await (await localFetch("/v2/speakers")).json();
     for (const [name, label] of Object.entries(ZONOS_VOICES)) {
       const sp = speakers.find((x) => x.label === label || (x.original_name || "").startsWith(name + "_de"));
@@ -265,7 +268,14 @@ function getZonos() {
     }
     if (!Object.keys(zonosSpeakers).length) throw new Error("Keine deutschen HD-Stimmen gefunden");
     const z = { localFetch };
-    await zonosGenerate(z, "Hallo.").catch(() => {}); // aufwärmen
+    setPhase("Probelauf: erster Satz wird erzeugt …");
+    const w0 = performance.now();
+    const warm = await zonosGenerate(z, "Hallo, ich bin bereit.").catch((e) => { log(`Probelauf-Fehler: ${e.message}`); return null; });
+    if (warm) {
+      const secs = (performance.now() - w0) / 1000, audio = warm.audio.length / warm.rate;
+      log(`Probelauf: ${secs.toFixed(1)} s Rechenzeit für ${audio.toFixed(1)} s Sprache (${(audio / secs).toFixed(1)}× Echtzeit)`);
+    }
+    clearInterval(phaseTimer);
     store.set("voice.zonosLoading", null);
     store.set("voice.zonosDownloaded", true);
     zonosReady = true;
@@ -725,6 +735,16 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catc
 navigator.storage?.persist?.().catch(() => {});
 
 // ---------- Download-Bildschirm ----------
+let phaseTimer = 0;
+function setPhase(text) {
+  clearInterval(phaseTimer);
+  const t0 = performance.now();
+  const el = document.querySelector("#ldPhase");
+  const draw = () => { el.textContent = `${text} (${Math.round((performance.now() - t0) / 1000)} s)`; };
+  draw();
+  phaseTimer = setInterval(draw, 1000);
+  log(text);
+}
 const ld = {
   el: $("#loader"), title: $("#ldTitle"), phase: $("#ldPhase"), prog: $("#ldProgress"), bar: $("#ldBar"), pct: $("#ldPct"),
   bytes: $("#ldBytes"), speed: $("#ldSpeed"), storage: $("#ldStorage"), err: $("#ldError"), log: $("#ldLog"),
@@ -738,12 +758,13 @@ function updateLoader(p) {
   const pct = Math.min(100, (100 * p.loaded) / p.total);
   ld.prog.hidden = false;
   if (pct >= 100) {
-    ld.phase.textContent = "Download fertig – die Stimme wird eingerichtet. Das dauert einen Moment …";
+    if (!ld.bar.parentElement.classList.contains("busy")) setPhase(dlRunning ? "Download fertig – Stimme wird gestartet …" : "Modell ist geladen – Grafikchip wird vorbereitet …");
     ld.bar.parentElement.classList.add("busy");
     ld.pct.textContent = "100 %";
     ld.speed.textContent = "";
   } else {
     ld.bar.parentElement.classList.remove("busy");
+    clearInterval(phaseTimer);
     ld.phase.textContent = dlRunning ? "Wird heruntergeladen … (Fortschritt wird laufend gespeichert)" : p.fetched > 0 ? "Wird heruntergeladen …" : "Wird aus dem Speicher geladen …";
     ld.bar.style.width = `${pct.toFixed(1)}%`;
     ld.pct.textContent = `${Math.floor(pct)} %`;
@@ -811,6 +832,10 @@ function loaderFailed(msg) {
   ld.skip.hidden = false;
 }
 ld.start.addEventListener("click", () => { downloadThenStart(); });
+$("#ldShowLog").addEventListener("click", () => {
+  ld.log.hidden = !ld.log.hidden;
+  ld.log.textContent = logLines.slice(-20).join("\n");
+});
 ld.skip.addEventListener("click", () => { clearInterval(ldWatch); ld.el.hidden = true; });
 // Tempo-Test: dieselbe 54-MB-Datei einmal von Hugging Face und einmal von GitHub laden.
 async function speedOf(url, maxMs = 10000) {
