@@ -21,6 +21,9 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin || !url.pathname.includes("/voice/")) return;
 
+  // Geschwindigkeitstest: immer frisch aus dem Netz, nichts speichern
+  if (url.searchParams.has("speedtest")) { e.respondWith(fetch(e.request, { cache: "no-store" }).then(isolate)); return; }
+
   if (url.pathname.includes("/voice/models/")) {
     e.respondWith((async () => {
       const cache = await caches.open(MODELS);

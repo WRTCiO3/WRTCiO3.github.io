@@ -6,7 +6,7 @@
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 5;
+const APP_VERSION = 6;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -813,6 +813,32 @@ ld.start.addEventListener("click", () => {
   getZonos().catch((e) => loaderFailed(e.message));
 });
 ld.skip.addEventListener("click", () => { clearInterval(ldWatch); ld.el.hidden = true; });
+// Tempo-Test: dieselbe 54-MB-Datei einmal von Hugging Face und einmal von GitHub laden.
+async function speedOf(url, maxMs = 10000) {
+  const t0 = performance.now();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), maxMs);
+  let got = 0;
+  try {
+    const res = await fetch(url, { cache: "no-store", signal: ctrl.signal });
+    const reader = res.body.getReader();
+    for (;;) { const { done, value } = await reader.read(); if (done) break; got += value.byteLength; }
+  } catch {}
+  clearTimeout(timer);
+  return got / ((performance.now() - t0) / 1000);
+}
+$("#ldTest").addEventListener("click", async () => {
+  const out = $("#ldTestOut");
+  out.hidden = false;
+  const fmtRate = (r) => `${(r / 1e6).toFixed(1).replace(".", ",")} MB/s`;
+  out.textContent = "Teste Hugging Face … (bis zu 10 Sekunden)";
+  const hf = await speedOf("https://huggingface.co/blixt/phonon-40m-webgpu/resolve/dde41aa27ed6bed7c874621d8b17e77dfece21bf/phonon-40m-de.int8.bin?speedtest=" + Date.now());
+  out.textContent = `Hugging Face: ${fmtRate(hf)} · teste GitHub …`;
+  const gh = await speedOf("models/blixt/phonon-40m-webgpu/phonon-40m-de.int8.bin?speedtest=" + Date.now());
+  out.textContent = `Hugging Face: ${fmtRate(hf)} · GitHub: ${fmtRate(gh)}`;
+  log(`Tempo-Test: HF ${fmtRate(hf)}, GitHub ${fmtRate(gh)}`);
+});
+
 async function zonosCached() {
   try {
     if (store.get("voice.zonosDownloaded")) return true;
