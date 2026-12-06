@@ -6,7 +6,7 @@
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 12;
+const APP_VERSION = 13;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -237,10 +237,14 @@ class LocalSpeaker {
     this.generating = true;
     try {
       while (this.pending.length && !this.signal.aborted) {
-        const text = this.pending.splice(0).join(" ");
+        // höchstens ~220 Zeichen pro Stück: lange Stücke bricht die Stimme sonst gern vorzeitig ab
+        let text = "";
+        while (this.pending.length && (!text || text.length + this.pending[0].length < 220)) text += (text ? " " : "") + this.pending.shift();
         log(`Vertone ${text.length} Zeichen`);
         const speech = await this.synth(text, this.signal);
         this.rate = speech.rate;
+        const secs = speech.audio.length / speech.rate;
+        if (secs < text.length / 40) log(`Achtung: Stimme hat abgekürzt (${secs.toFixed(1)} s für ${text.length} Zeichen)`);
         if (!this.signal.aborted) this.enqueue(trimSilence(speech.audio, speech.rate));
       }
     } catch (e) {
@@ -273,7 +277,14 @@ class LocalSpeaker {
       this.next();
     };
     // Sicherheitsnetz: falls das Handy kein "Ende"-Signal schickt, nach der Laufzeit weitermachen
-    const guard = setTimeout(() => { log("Audio-Ende kam nicht – weiter"); advance(); }, (total / this.rate) * 1000 + 1500);
+    let guard;
+    this.armGuard = () => {
+      clearTimeout(guard);
+      const left = isFinite(player.duration) ? player.duration - player.currentTime : total / this.rate;
+      guard = setTimeout(() => { log("Audio-Ende kam nicht – weiter"); advance(); }, Math.max(0, left) * 1000 + 2500);
+    };
+    this.disarmGuard = () => clearTimeout(guard);
+    this.armGuard();
     log(`Spiele ${(total / this.rate).toFixed(1)} s Audio`);
     player.onended = () => { log("Audio zu Ende"); advance(); };
     player.onerror = () => { log(`Audio-Fehler: ${player.error?.message || player.error?.code}`); advance(); };
@@ -291,7 +302,10 @@ class LocalSpeaker {
     if (this.busy) await new Promise((r) => { this.idle = r; this.signal.addEventListener("abort", r, { once: true }); });
     if (this.error) throw this.error;
   }
-  stop() { player.pause(); this.queue = []; this.pending = []; this.busy = false; this.idle?.(); }
+  stop() { this.disarmGuard?.(); player.pause(); this.queue = []; this.pending = []; this.busy = false; this.idle?.(); }
+  // Kurz anhalten, wenn du dazwischenredest – weiter, falls es nur Echo oder ein Geräusch war
+  pause() { if (!this.busy) return false; this.disarmGuard?.(); player.pause(); return true; }
+  resume() { if (!this.busy) return; player.play().catch(() => {}); this.armGuard?.(); }
 }
 const phononSynth = async (text, signal) => {
   const tts = await getPhonon();
@@ -404,6 +418,8 @@ class BrowserSpeaker {
   }
   done() { return this.last; }
   stop() { speechSynthesis.cancel(); }
+  pause() { if (!speechSynthesis.speaking) return false; speechSynthesis.pause(); return true; }
+  resume() { speechSynthesis.resume(); }
 }
 function pickBrowserVoice() {
   const vs = speechSynthesis.getVoices().filter((v) => v.lang?.startsWith("de"));
@@ -446,7 +462,7 @@ async function startMic() {
     const rms = Math.sqrt(sum / x.length);
     ui.talk.style.setProperty("--lvl", Math.min(1, rms * 25).toFixed(2));
     // Während die KI spricht, höhere Schwelle (damit sie sich nicht selbst unterbricht)
-    const loud = state === "speaking";
+    const loud = state === "speaking" || !!paused;
     const th = Math.max(loud ? 0.035 : 0.012, noise * (loud ? 4 : 2.5));
     const frame = new Float32Array(x);
     if (!talking) {
@@ -470,7 +486,7 @@ async function startMic() {
         for (const c of chunks) { audio.set(c, o); o += c.length; }
         chunks = [];
         if (dur - silent * frameMs > 250) onSpeechEnd(audio, rate);
-        else { log("Geräusch zu kurz – ignoriert"); if (state === "listening") setState("listening"); }
+        else { log("Geräusch zu kurz – ignoriert"); if (!resumePaused("Geräusch zu kurz") && state === "listening") setState("listening"); }
       }
     }
   };
@@ -490,23 +506,53 @@ function stopMic() {
   log("Mikro aus");
 }
 
+let paused = null; // Sprecher, der angehalten wurde, weil du (vielleicht) dazwischenredest
 function onSpeechStart() {
   speechSeq++;
   log("Du sprichst …");
-  if (state === "speaking" || state === "thinking") {
+  if (state === "speaking" && speaker?.pause?.()) {
+    paused = speaker;
+    log("KI angehalten – prüfe, ob du wirklich redest");
+    return;
+  }
+  if (state === "thinking" && turnCtrl && !paused) {
     log("Unterbreche die KI");
     interrupt();
   }
   setState("listening", "Ich höre …");
 }
+function resumePaused(why) {
+  if (!paused) return false;
+  log(`Weiter – ${why}`);
+  if (paused === speaker) { paused.resume(); setState("speaking"); }
+  paused = null;
+  return true;
+}
+// Hört das Mikro nur die eigene Stimme der KI? Dann passen die erkannten Wörter zur aktuellen Antwort.
+function isEcho(text) {
+  const words = (t) => t.toLowerCase().normalize("NFKD").replace(/[^a-zäöüß0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 1);
+  const heard = words(text);
+  if (!heard.length) return true;
+  const said = new Set(words(liveBot?.textContent || history.at(-1)?.content || ""));
+  const hits = heard.filter((w) => said.has(w)).length;
+  return hits / heard.length >= 0.6;
+}
 
 async function onSpeechEnd(audio, rate) {
   const seq = speechSeq;
-  timing = { heard: performance.now() };
-  setState("thinking", "Verstehe …");
+  const wasPaused = !!paused;
+  if (!wasPaused) { timing = { heard: performance.now() }; setState("thinking", "Verstehe …"); }
   try {
     const text = await transcribe(audio, rate);
     log(`Erkannt: "${text}"`);
+    if (wasPaused) {
+      const real = text && !PHANTOM.test(text) && !isEcho(text);
+      if (!real) { resumePaused(text ? "war nur das Echo der KI" : "war nur ein Geräusch"); return; }
+      log("Du redest wirklich – unterbreche die KI");
+      paused = null;
+      interrupt();
+      timing = { heard: performance.now() };
+    }
     if (seq !== speechSeq) { carry = `${carry} ${text}`.trim(); return; } // du hast schon weitergeredet
     const clean = !text || PHANTOM.test(text) || !/[a-zäöüß0-9]/i.test(text) ? "" : text;
     const full = `${carry} ${clean}`.trim();
@@ -516,6 +562,7 @@ async function onSpeechEnd(audio, rate) {
     conversation(full);
   } catch (err) {
     log(`Whisper-Fehler: ${err.message}`);
+    if (resumePaused("Erkennung fehlgeschlagen")) return;
     setState(mic ? "listening" : "idle");
     setStatus(err.message, true);
   }
@@ -629,6 +676,7 @@ async function conversation(text) {
   const ctrl = new AbortController();
   turnCtrl = ctrl;
   if (!timing.heard) timing = { heard: performance.now() };
+  const tt = timing; // Zeitmessung dieser Runde (timing wird bei der nächsten Runde ersetzt)
   showYou(text);
   history.push({ role: "user", content: text });
   let answered = false;
@@ -664,7 +712,7 @@ async function conversation(text) {
   } catch (err) {
     if (ctrl.signal.aborted || err.name === "AbortError") {
       // Unterbrochen, bevor die KI etwas gesagt hat: deine Frage wird mit dem Nächsten zusammengelegt
-      if (!answered && !timing.sound && history.at(-1)?.role === "user") {
+      if (!answered && !tt.sound && history.at(-1)?.role === "user") {
         carry = `${history.pop().content} ${carry}`.trim();
         liveBot?.remove(); liveBot = null;
         [...ui.log.querySelectorAll(".msg.user")].at(-1)?.remove();
@@ -692,6 +740,7 @@ async function conversation(text) {
 }
 
 function interrupt() {
+  paused = null;
   turnCtrl?.abort();
   speaker?.stop();
   speaker = null;
