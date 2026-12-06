@@ -129,40 +129,82 @@ function fillVoices(voices) {
   sel.value = de.some((v) => v.name === cfg.voice) ? cfg.voice : de[0].name;
 }
 
-// Ein "Sprecher" pro Antwort: erzeugt Satz für Satz Audio und spielt die Sätze nacheinander ab,
-// während die nächsten schon berechnet werden.
+// Ein "Sprecher" pro Antwort. Der erste Satz wird sofort vertont (schneller Start), alles was
+// währenddessen nachkommt, wird zu einem Stück zusammengefasst: weniger Übergänge, keine Lücken.
 class PhononSpeaker {
   constructor(signal) {
-    this.signal = signal; this.gen = Promise.resolve(); this.queue = []; this.busy = false; this.error = null; this.idle = null;
+    this.signal = signal; this.pending = []; this.generating = false; this.waiters = [];
+    this.queue = []; this.busy = false; this.error = null; this.idle = null; this.rate = 24000;
   }
-  push(text) {
-    this.gen = this.gen.then(async () => {
-      if (this.signal.aborted) return;
-      const tts = await getPhonon();
-      const speech = await tts.speak(text, { voice: cfg.voice, speed: cfg.speed, signal: this.signal });
-      if (!this.signal.aborted) this.enqueue(wavUrl(speech.audio, speech.sampleRate));
-    });
+  push(text) { this.pending.push(text); this.pump(); }
+  async pump() {
+    if (this.generating) return;
+    this.generating = true;
+    try {
+      while (this.pending.length && !this.signal.aborted) {
+        const text = this.pending.splice(0).join(" ");
+        const tts = await getPhonon();
+        const speech = await tts.speak(text, { voice: cfg.voice, speed: cfg.speed, signal: this.signal });
+        this.rate = speech.sampleRate;
+        if (!this.signal.aborted) this.enqueue(trimSilence(speech.audio, speech.sampleRate));
+      }
+    } catch (e) {
+      if (!this.signal.aborted) this.error = e;
+    } finally {
+      this.generating = false;
+      this.waiters.splice(0).forEach((r) => r());
+    }
   }
-  enqueue(url) { this.queue.push(url); if (!this.busy) this.next(); }
+  enqueue(clip) { this.queue.push(clip); if (!this.busy) this.next(); }
   next() {
-    const url = this.queue.shift();
-    if (!url) { this.busy = false; this.idle?.(); return; }
+    if (!this.queue.length) { this.busy = false; this.idle?.(); return; }
+    // alles, was schon fertig ist, an einem Stück abspielen
+    const clips = this.queue.splice(0);
+    const gap = Math.round(this.rate * 0.12);
+    const total = clips.reduce((n, c) => n + c.length, 0) + gap * (clips.length - 1);
+    const audio = new Float32Array(total);
+    let o = 0;
+    for (const c of clips) { audio.set(c, o); o += c.length + gap; }
+    const url = wavUrl(audio, this.rate);
     this.busy = true;
     if (state === "thinking") setState("speaking");
     if (!timing.sound) { timing.sound = performance.now(); showTiming(); }
+    let finished = false;
+    const advance = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(guard);
+      URL.revokeObjectURL(url);
+      this.next();
+    };
+    // Sicherheitsnetz: falls das Handy kein "Ende"-Signal schickt, nach der Laufzeit weitermachen
+    const guard = setTimeout(advance, (total / this.rate) * 1000 + 1500);
+    player.onended = player.onerror = advance;
     player.src = url;
-    player.onended = player.onerror = () => { URL.revokeObjectURL(url); this.next(); };
     player.play().catch((e) => {
+      clearTimeout(guard);
       this.error = new Error(e.name === "NotAllowedError" ? "Ton blockiert – tipp einmal auf den Knopf, dann klappt's." : `Abspielen fehlgeschlagen: ${e.message}`);
       this.queue = []; this.busy = false; this.idle?.();
     });
   }
   async done() {
-    await this.gen;
+    while ((this.generating || this.pending.length) && !this.signal.aborted) {
+      await new Promise((r) => { this.waiters.push(r); this.signal.addEventListener("abort", r, { once: true }); });
+    }
     if (this.busy) await new Promise((r) => { this.idle = r; this.signal.addEventListener("abort", r, { once: true }); });
     if (this.error) throw this.error;
   }
-  stop() { player.pause(); this.queue = []; this.busy = false; this.idle?.(); }
+  stop() { player.pause(); this.queue = []; this.pending = []; this.busy = false; this.idle?.(); }
+}
+// Stille am Anfang und Ende eines Stücks abschneiden (sonst entstehen lange Pausen zwischen Sätzen).
+function trimSilence(a, rate) {
+  const win = Math.round(rate * 0.01), th = 0.015;
+  const loud = (i) => { let m = 0; for (let j = i; j < Math.min(a.length, i + win); j++) m = Math.max(m, Math.abs(a[j])); return m > th; };
+  let s = 0, e = a.length;
+  while (s < a.length && !loud(s)) s += win;
+  while (e > s && !loud(Math.max(s, e - win))) e -= win;
+  if (e <= s) return a;
+  return a.slice(Math.max(0, s - Math.round(rate * 0.03)), Math.min(a.length, e + Math.round(rate * 0.08)));
 }
 
 class BrowserSpeaker {
@@ -215,9 +257,12 @@ function hearWebSpeech() {
       if (e.error === "no-speech" || e.error === "aborted") return;
       reject(new Error(e.error === "not-allowed" ? "Mikrofon nicht erlaubt" : `Spracherkennung: ${e.error}`));
     };
-    r.onend = () => { clearTimeout(quiet); stopEars = null; timing.heard ??= performance.now(); resolve((final || interim).trim()); };
+    // Wächter: kommt gar nichts an (z. B. weil das iPhone das Mikro ohne Tippen nicht freigibt),
+    // nicht ewig hängen, sondern auf "Tippen zum Sprechen" zurückfallen.
+    const watchdog = setTimeout(() => { if (!final && !interim) r.abort(); }, 8000);
+    r.onend = () => { clearTimeout(quiet); clearTimeout(watchdog); stopEars = null; timing.heard ??= performance.now(); resolve((final || interim).trim()); };
     stopEars = () => r.stop();
-    r.start();
+    try { r.start(); } catch (e) { reject(new Error(`Spracherkennung: ${e.message}`)); }
   });
 }
 // Fallback für Browser ohne Spracherkennung: aufnehmen bis erneut getippt wird, dann Whisper (Groq).
@@ -321,7 +366,7 @@ function showTiming() {
 }
 let speaker = null;
 
-async function conversation(typed) {
+async function conversation(typed, auto = false) {
   const ctrl = new AbortController();
   turnCtrl = ctrl;
   try {
@@ -333,7 +378,7 @@ async function conversation(typed) {
       showYou("");
       text = await hear();
       if (ctrl.signal.aborted) return;
-      if (!text) { setState("idle"); return; }
+      if (!text) { setState("idle", auto ? "Tippen zum Weiterreden" : undefined); return; }
     }
     showYou(text);
     history.push({ role: "user", content: text });
@@ -361,8 +406,11 @@ async function conversation(typed) {
 
     await sp.done();
     if (ctrl.signal.aborted) return;
-    if (cfg.autoListen && !typed) conversation();
-    else setState("idle");
+    if (cfg.autoListen && !typed) {
+      // kurz warten, bis das Handy vom Abspielen aufs Mikrofon umgeschaltet hat
+      await sleep(350, ctrl.signal);
+      if (!ctrl.signal.aborted) conversation(undefined, true);
+    } else setState("idle");
   } catch (err) {
     if (ctrl.signal.aborted || err.name === "AbortError") return;
     console.error(err);
@@ -374,6 +422,7 @@ async function conversation(typed) {
       return;
     }
     setState("idle");
+    if (auto && /Spracherkennung/.test(err.message)) { setStatus("Tippen zum Weiterreden"); return; }
     setStatus(err.message || String(err), true);
   }
 }
