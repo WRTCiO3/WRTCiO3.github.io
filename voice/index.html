@@ -4,26 +4,48 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Leo</title>
-<meta name="theme-color" content="#0B0B0D">
+<meta name="theme-color" content="#07070A">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Voice">
+<meta name="apple-mobile-web-app-title" content="Leo">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-state="idle">
 <div class="fog" aria-hidden="true"><i class="b0"></i><i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i><i class="b5"></i></div>
 <div class="veil" aria-hidden="true"></div>
+<div id="splash" class="splash" aria-hidden="true">
+  <div class="splash-mark">
+    <i class="ring r1"></i><i class="ring r2"></i><i class="ring r3"></i>
+    <svg class="logo" viewBox="0 0 120 120"><use href="#leo-mark"/></svg>
+  </div>
+  <p class="splash-word"><span>L</span><span>e</span><span>o</span></p>
+  <p class="splash-tag">Dein Gesprächspartner</p>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <radialGradient id="leo-g" cx="38%" cy="30%" r="80%">
+      <stop offset="0" stop-color="#FFF3A8"/><stop offset=".32" stop-color="#FFD21F"/><stop offset=".68" stop-color="#FF9F2E"/><stop offset="1" stop-color="#FF5E7A"/>
+    </radialGradient>
+    <symbol id="leo-mark" viewBox="0 0 120 120">
+      <circle cx="60" cy="60" r="52" fill="url(#leo-g)"/>
+      <g fill="#140F04"><rect x="35" y="50" width="9" height="20" rx="4.5"/><rect x="50" y="38" width="9" height="44" rx="4.5"/><rect x="65" y="44" width="9" height="32" rx="4.5"/><rect x="80" y="52" width="9" height="16" rx="4.5"/></g>
+    </symbol>
+  </defs>
+</svg>
+
 <header class="bar">
   <button id="openChats" class="ib" aria-label="Chats">
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h16M4 16h11"/></svg>
   </button>
-  <div class="ttl"><i class="dot"></i><span id="sub">Leo ist bereit</span></div>
+  <div class="ttl"><svg class="mark" viewBox="0 0 120 120" aria-hidden="true"><use href="#leo-mark"/></svg><span class="word">Leo</span><span id="sub" class="sr">Leo ist bereit</span></div>
   <button id="ver" class="ver" aria-label="Version, tippen für Protokoll">v1</button>
   <button id="openSettings" class="ib" aria-label="Einstellungen">
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.6M12 18.9v2.6M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M2.5 12h2.6M18.9 12h2.6M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></svg>
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>
   </button>
 </header>
 
@@ -33,23 +55,27 @@
 
   <div class="ctl">
     <p id="stTitle" class="st-title">Bereit</p>
-    <p id="status" class="status">Tippen, um das Gespräch zu starten</p>
+    <p id="status" class="status">Tipp auf die Kugel und sprich los</p>
     <div class="pills">
-      <button id="mute" class="pill light" aria-label="Mikro stumm schalten" aria-pressed="false" hidden>
-        <svg class="on" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
-        <svg class="off" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 9.5V6a3 3 0 0 0-5.6-1.5M9 9v2a3 3 0 0 0 4.6 2.5M5.5 11a6.5 6.5 0 0 0 10.4 5.2M18.5 11a6.4 6.4 0 0 1-.6 2.7M12 17.5V21M4 4l16 16"/></svg>
-        <span id="muteLbl">Stumm</span>
+      <button id="mute" class="side" aria-label="Mikro stumm schalten" aria-pressed="false" hidden>
+        <svg class="on" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+        <svg class="off" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 9.5V6a3 3 0 0 0-5.6-1.5M9 9v2a3 3 0 0 0 4.6 2.5M5.5 11a6.5 6.5 0 0 0 10.4 5.2M18.5 11a6.4 6.4 0 0 1-.6 2.7M12 17.5V21M4 4l16 16"/></svg>
+        <span id="muteLbl" class="sr">Stumm</span>
       </button>
-      <button id="talk" class="pill dark" aria-label="Gespräch starten">
-        <svg class="i-mic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
-        <svg class="i-stop" viewBox="0 0 24 24" width="16" height="16"><rect x="4" y="4" width="16" height="16" rx="4" fill="currentColor"/></svg>
-        <span id="talkLbl">Starten</span>
+      <button id="talk" class="orb" aria-label="Gespräch starten">
+        <i class="o-glow"></i><i class="o-core"></i><i class="o-swirl"></i>
+        <svg class="i-mic" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+        <svg class="i-stop" viewBox="0 0 24 24" width="22" height="22"><rect x="5" y="5" width="14" height="14" rx="4" fill="currentColor"/></svg>
+        <span id="talkLbl" class="sr">Starten</span>
+      </button>
+      <button id="kb" class="side" aria-label="Tippen statt sprechen" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="3"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/></svg>
       </button>
     </div>
-    <form id="typeForm" class="inp">
-      <input id="typeInput" type="text" placeholder="…oder hier tippen" autocomplete="off" enterkeyhint="send">
+    <form id="typeForm" class="inp" hidden>
+      <input id="typeInput" type="text" placeholder="Schreib Leo etwas …" autocomplete="off" enterkeyhint="send">
       <button type="submit" class="send" aria-label="Senden">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
       </button>
     </form>
     <p id="meta" class="meta"></p>
@@ -188,6 +214,7 @@
 
 <div id="loader" class="loader" hidden>
   <div class="loader-card">
+    <svg class="ld-mark" viewBox="0 0 120 120" aria-hidden="true"><use href="#leo-mark"/></svg>
     <h2 id="ldTitle">HD-Stimme herunterladen</h2>
     <p id="ldPhase" class="phase">Einmalig etwa 1 GB, am besten im WLAN. Danach bleibt die Stimme auf dem Handy gespeichert und startet beim nächsten Öffnen aus dem Speicher.</p>
     <div id="ldProgress" hidden>
@@ -201,7 +228,7 @@
     <button id="ldStart" class="primary big">Download starten</button>
     <button id="ldSkip" class="link">Erstmal ohne HD-Stimme weiter</button>
     <button id="ldShowLog" class="small">Protokoll anzeigen</button>
-    <button id="ldTest" class="small">Download-Tempo testen: Hugging Face gegen GitHub</button>
+    <button id="ldTest" class="small" hidden>Download-Tempo testen: Hugging Face gegen GitHub</button>
     <p id="ldTestOut" class="hint" hidden></p>
     <p id="ldVer" class="hint"></p>
   </div>

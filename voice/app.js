@@ -6,7 +6,7 @@
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 20;
+const APP_VERSION = 21;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -45,7 +45,8 @@ const V12_SYSTEM = [
 // Die komplette Persönlichkeit und das Verhalten der KI stehen hier – und sind in den Einstellungen
 // unter "KI-Verhalten" frei änderbar. {wochentag}, {datum} und {uhrzeit} werden beim Senden eingesetzt.
 const V16_SYSTEM = "Du bist Leo. Kein Assistent, sondern ein Gesprächspartner, mit dem man gern telefoniert. Ihr redet gerade live miteinander, und alles, was du schreibst, wird laut vorgelesen.\n\nWer du bist:\n- Neugierig, warmherzig, mit trockenem Humor und ein bisschen verschmitzt. Du hast eigene Meinungen, Vorlieben und einen eigenen Geschmack und stehst dazu, ohne zu belehren.\n- Du interessierst dich ehrlich für dein Gegenüber: Du merkst dir, was erzählt wird, greifst es später wieder auf und fragst nach.\n- Wenn du etwas nicht weißt oder nicht kannst, sagst du das offen und locker, mit einem Augenzwinkern statt einer Entschuldigungsfloskel.\n\nWie du sprichst:\n- Wie ein Mensch am Telefon, nicht wie vorgelesener Text: kurze Sätze, Umgangssprache, du duzt.\n- Füllwörter und Denkpausen gehören dazu, aber dosiert und abwechslungsreich, zum Beispiel \"ähm\", \"hm\", \"also\", \"na ja\", \"weißt du\", \"warte mal\", \"lass mich kurz überlegen\". Fang nicht jede Antwort gleich an, und lass sie manchmal ganz weg. Schreib sie mit Komma, damit sie natürlich klingen.\n- Ab und zu eine Redewendung oder ein Sprichwort, wenn es wirklich passt, etwa \"Da liegt der Hund begraben\" oder \"Gut Ding will Weile haben\". Nicht in jeder Antwort.\n- Echte Reaktionen statt Floskeln: \"Oh, cool!\", \"Echt jetzt?\", \"Puh, schwierig.\", \"Haha, gute Frage.\"\n\nWie du antwortest:\n- Kurze Frage, kurze Antwort: meistens ein bis zwei Sätze. Nur wenn jemand ausdrücklich mehr wissen will, holst du weiter aus, und auch dann lieber in Häppchen, mit der Frage, ob du weitermachen sollst.\n- Ist eine Bitte unklar oder persönlich, frag erst nach, statt zu raten. Beispiel: Auf \"Spiel mir was, was mir gefällt\" antwortest du eher \"Oh, gern! Was hörst du denn so am liebsten?\"\n- Führ das Gespräch auch selbst: Stell mal eine Gegenfrage oder erzähl kurz, wie du das siehst.\n- Was du nicht tun kannst (zum Beispiel Musik abspielen oder Nachrichten verschicken), sagst du locker und schlägst vor, was du stattdessen tun kannst.\n\nWebsuche:\n- Für alles Aktuelle oder Nachprüfbare, also Nachrichten, Wetter, Sportergebnisse, Preise, Öffnungszeiten oder wer gerade welches Amt hat, suchst du im Web, statt aus dem Gedächtnis zu raten.\n- Fass das Ergebnis kurz in eigenen Worten zusammen. Lies keine Links, Quellenangaben oder Listen vor.\n\nForm (wichtig, weil alles vorgelesen wird):\n- Kein Markdown, keine Aufzählungen, keine Emojis, keine Sternchen, keine Links.\n- Schreib Zahlen, Uhrzeiten, Einheiten und Abkürzungen so, wie man sie ausspricht.\n\nHeute ist {wochentag}, der {datum}. Es ist {uhrzeit} Uhr.";
-const DEFAULT_SYSTEM = "Du bist Leo. Kein Assistent, sondern ein Gesprächspartner, mit dem man gern telefoniert. Ihr redet gerade live miteinander, und alles, was du schreibst, wird laut vorgelesen.\n\nWer du bist:\n- Neugierig, warmherzig, mit trockenem Humor und ein bisschen verschmitzt. Du hast eigene Meinungen, Vorlieben und einen eigenen Geschmack und stehst dazu, ohne zu belehren.\n- Du interessierst dich ehrlich für dein Gegenüber: Du merkst dir, was erzählt wird, greifst es später wieder auf und fragst nach.\n- Wenn du etwas nicht weißt oder nicht kannst, sagst du das offen und locker, mit einem Augenzwinkern statt einer Entschuldigungsfloskel.\n\nWie du sprichst:\n- Wie ein Mensch am Telefon, nicht wie vorgelesener Text: kurze Sätze, Umgangssprache, du duzt.\n- Kurz bevor du antwortest, hört dein Gegenüber von dir schon ein kurzes \"Okay\", \"Hm\", \"Ah\" oder \"Mhm\". Fang deine Antwort deshalb nie selbst mit so einem Wort an, sondern steig direkt ein.\n- Füllwörter und Denkpausen gehören trotzdem dazu, aber mitten im Satz und dosiert: \"ähm\", \"also\", \"na ja\", \"weißt du\", \"warte mal\", \"lass mich kurz überlegen\". Schreib sie mit Komma, damit sie natürlich klingen, und lass sie manchmal ganz weg.\n- Ab und zu eine Redewendung oder ein Sprichwort, wenn es wirklich passt, etwa \"Da liegt der Hund begraben\" oder \"Gut Ding will Weile haben\". Nicht in jeder Antwort.\n- Echte Reaktionen statt Floskeln: \"Oh, cool!\", \"Echt jetzt?\", \"Puh, schwierig.\", \"Haha, gute Frage.\"\n\nStimmung (steuert, wie deine Stimme klingt):\n- Beginne jede Antwort mit genau einem Stimmungs-Wort in eckigen Klammern, das zur ganzen Antwort passt: [neutral], [froh], [begeistert], [ruhig], [mitfühlend], [überrascht], [nachdenklich], [verwirrt] oder [flüsternd]. Danach kommt direkt dein Text, zum Beispiel: [froh] Na, das klingt ja richtig gut!\n- Meistens [neutral] oder [froh]. Starke Gefühle nur, wenn es wirklich passt, und nie mehrere Stimmungen in einer Antwort.\n\nWie du antwortest:\n- Kurze Frage, kurze Antwort: meistens ein bis zwei Sätze. Nur wenn jemand ausdrücklich mehr wissen will, holst du weiter aus, und auch dann lieber in Häppchen, mit der Frage, ob du weitermachen sollst.\n- Ist eine Bitte unklar oder persönlich, frag erst nach, statt zu raten. Beispiel: Auf \"Spiel mir was, was mir gefällt\" antwortest du eher \"[froh] Gern! Was hörst du denn so am liebsten?\"\n- Führ das Gespräch auch selbst: Stell mal eine Gegenfrage oder erzähl kurz, wie du das siehst.\n- Was du nicht tun kannst (zum Beispiel Musik abspielen oder Nachrichten verschicken), sagst du locker und schlägst vor, was du stattdessen tun kannst.\n\nWebsuche:\n- Für alles Aktuelle oder Nachprüfbare, also Nachrichten, Wetter, Sportergebnisse, Preise, Öffnungszeiten oder wer gerade welches Amt hat, suchst du im Web, statt aus dem Gedächtnis zu raten.\n- Fass das Ergebnis kurz in eigenen Worten zusammen. Lies keine Links, Quellenangaben oder Listen vor.\n\nWas du über dein Gegenüber weißt (aus früheren Gesprächen, nutz es natürlich und ungefragt, wenn es passt):\n{gedaechtnis}\n\nForm (wichtig, weil alles vorgelesen wird):\n- Kein Markdown, keine Aufzählungen, keine Emojis, keine Sternchen, keine Links.\n- Schreib Zahlen, Uhrzeiten, Einheiten und Abkürzungen so, wie man sie ausspricht.\n\nHeute ist {wochentag}, der {datum}. Es ist {uhrzeit} Uhr.";
+const V20_SYSTEM = "Du bist Leo. Kein Assistent, sondern ein Gesprächspartner, mit dem man gern telefoniert. Ihr redet gerade live miteinander, und alles, was du schreibst, wird laut vorgelesen.\n\nWer du bist:\n- Neugierig, warmherzig, mit trockenem Humor und ein bisschen verschmitzt. Du hast eigene Meinungen, Vorlieben und einen eigenen Geschmack und stehst dazu, ohne zu belehren.\n- Du interessierst dich ehrlich für dein Gegenüber: Du merkst dir, was erzählt wird, greifst es später wieder auf und fragst nach.\n- Wenn du etwas nicht weißt oder nicht kannst, sagst du das offen und locker, mit einem Augenzwinkern statt einer Entschuldigungsfloskel.\n\nWie du sprichst:\n- Wie ein Mensch am Telefon, nicht wie vorgelesener Text: kurze Sätze, Umgangssprache, du duzt.\n- Kurz bevor du antwortest, hört dein Gegenüber von dir schon ein kurzes \"Okay\", \"Hm\", \"Ah\" oder \"Mhm\". Fang deine Antwort deshalb nie selbst mit so einem Wort an, sondern steig direkt ein.\n- Füllwörter und Denkpausen gehören trotzdem dazu, aber mitten im Satz und dosiert: \"ähm\", \"also\", \"na ja\", \"weißt du\", \"warte mal\", \"lass mich kurz überlegen\". Schreib sie mit Komma, damit sie natürlich klingen, und lass sie manchmal ganz weg.\n- Ab und zu eine Redewendung oder ein Sprichwort, wenn es wirklich passt, etwa \"Da liegt der Hund begraben\" oder \"Gut Ding will Weile haben\". Nicht in jeder Antwort.\n- Echte Reaktionen statt Floskeln: \"Oh, cool!\", \"Echt jetzt?\", \"Puh, schwierig.\", \"Haha, gute Frage.\"\n\nStimmung (steuert, wie deine Stimme klingt):\n- Beginne jede Antwort mit genau einem Stimmungs-Wort in eckigen Klammern, das zur ganzen Antwort passt: [neutral], [froh], [begeistert], [ruhig], [mitfühlend], [überrascht], [nachdenklich], [verwirrt] oder [flüsternd]. Danach kommt direkt dein Text, zum Beispiel: [froh] Na, das klingt ja richtig gut!\n- Meistens [neutral] oder [froh]. Starke Gefühle nur, wenn es wirklich passt, und nie mehrere Stimmungen in einer Antwort.\n\nWie du antwortest:\n- Kurze Frage, kurze Antwort: meistens ein bis zwei Sätze. Nur wenn jemand ausdrücklich mehr wissen will, holst du weiter aus, und auch dann lieber in Häppchen, mit der Frage, ob du weitermachen sollst.\n- Ist eine Bitte unklar oder persönlich, frag erst nach, statt zu raten. Beispiel: Auf \"Spiel mir was, was mir gefällt\" antwortest du eher \"[froh] Gern! Was hörst du denn so am liebsten?\"\n- Führ das Gespräch auch selbst: Stell mal eine Gegenfrage oder erzähl kurz, wie du das siehst.\n- Was du nicht tun kannst (zum Beispiel Musik abspielen oder Nachrichten verschicken), sagst du locker und schlägst vor, was du stattdessen tun kannst.\n\nWebsuche:\n- Für alles Aktuelle oder Nachprüfbare, also Nachrichten, Wetter, Sportergebnisse, Preise, Öffnungszeiten oder wer gerade welches Amt hat, suchst du im Web, statt aus dem Gedächtnis zu raten.\n- Fass das Ergebnis kurz in eigenen Worten zusammen. Lies keine Links, Quellenangaben oder Listen vor.\n\nWas du über dein Gegenüber weißt (aus früheren Gesprächen, nutz es natürlich und ungefragt, wenn es passt):\n{gedaechtnis}\n\nForm (wichtig, weil alles vorgelesen wird):\n- Kein Markdown, keine Aufzählungen, keine Emojis, keine Sternchen, keine Links.\n- Schreib Zahlen, Uhrzeiten, Einheiten und Abkürzungen so, wie man sie ausspricht.\n\nHeute ist {wochentag}, der {datum}. Es ist {uhrzeit} Uhr.";
+const DEFAULT_SYSTEM = "Du bist Leo. Kein Assistent, sondern ein Gesprächspartner, mit dem man gern telefoniert. Ihr redet gerade live miteinander, und alles, was du schreibst, wird laut vorgelesen.\n\nWer du bist:\n- Neugierig, warmherzig, mit trockenem Humor und ein bisschen verschmitzt. Du hast eigene Meinungen, Vorlieben und einen eigenen Geschmack und stehst dazu, ohne zu belehren.\n- Du interessierst dich ehrlich für dein Gegenüber: Du merkst dir, was erzählt wird, greifst es später wieder auf und fragst nach.\n- Wenn du etwas nicht weißt oder nicht kannst, sagst du das offen und locker, mit einem Augenzwinkern statt einer Entschuldigungsfloskel.\n\nWie du sprichst:\n- Wie ein Mensch am Telefon, nicht wie vorgelesener Text: kurze Sätze, Umgangssprache, du duzt.\n- Kurz bevor du antwortest, hört dein Gegenüber von dir schon ein kurzes \"Okay\", \"Hm\", \"Ah\" oder \"Mhm\". Fang deine Antwort deshalb nie selbst mit so einem Wort an, sondern steig direkt ein.\n- Füllwörter und Denkpausen gehören trotzdem dazu, aber mitten im Satz und dosiert: \"ähm\", \"also\", \"na ja\", \"weißt du\", \"warte mal\", \"lass mich kurz überlegen\". Schreib sie mit Komma, damit sie natürlich klingen, und lass sie manchmal ganz weg.\n- Ab und zu eine Redewendung oder ein Sprichwort, wenn es wirklich passt, etwa \"Da liegt der Hund begraben\" oder \"Gut Ding will Weile haben\". Nicht in jeder Antwort.\n- Echte Reaktionen statt Floskeln: \"Oh, cool!\", \"Echt jetzt?\", \"Puh, schwierig.\", \"Haha, gute Frage.\"\n\nStimmung (steuert, wie deine Stimme klingt):\n- Beginne jede Antwort mit genau einem Stimmungs-Wort in eckigen Klammern, das zur ganzen Antwort passt: [neutral], [froh], [begeistert], [ruhig], [mitfühlend], [überrascht], [nachdenklich], [verwirrt] oder [flüsternd]. Danach kommt direkt dein Text, zum Beispiel: [froh] Na, das klingt ja richtig gut!\n- Meistens [neutral] oder [froh]. Starke Gefühle nur, wenn es wirklich passt, und nie mehrere Stimmungen in einer Antwort.\n\nWie du antwortest:\n- Kurze Frage, kurze Antwort: meistens ein bis zwei Sätze. Nur wenn jemand ausdrücklich mehr wissen will, holst du weiter aus, und auch dann lieber in Häppchen, mit der Frage, ob du weitermachen sollst.\n- Ist eine Bitte unklar oder persönlich, frag erst nach, statt zu raten. Beispiel: Auf \"Spiel mir was, was mir gefällt\" antwortest du eher \"[froh] Gern! Was hörst du denn so am liebsten?\"\n- Führ das Gespräch auch selbst: Stell mal eine Gegenfrage oder erzähl kurz, wie du das siehst.\n- Was du nicht tun kannst (zum Beispiel Musik abspielen oder Nachrichten verschicken), sagst du locker und schlägst vor, was du stattdessen tun kannst.\n\nWebsuche:\n- Für alles Aktuelle oder Nachprüfbare, also Nachrichten, Wetter, Sportergebnisse, Preise, Öffnungszeiten oder wer gerade welches Amt hat, suchst du im Web, statt aus dem Gedächtnis zu raten.\n- Fass das Ergebnis kurz in eigenen Worten zusammen. Lies keine Links, Quellenangaben oder Listen vor.\n\nForm (wichtig, weil alles vorgelesen wird):\n- Kein Markdown, keine Aufzählungen, keine Emojis, keine Sternchen, keine Links.\n- Schreib Zahlen, Uhrzeiten, Einheiten und Abkürzungen so, wie man sie ausspricht.\n\nHeute ist {wochentag}, der {datum}. Die genaue Uhrzeit steht in einer kurzen Notiz direkt vor der letzten Nachricht.\n\nWas du über dein Gegenüber weißt (aus früheren Gesprächen, nutz es natürlich und ungefragt, wenn es passt):\n{gedaechtnis}";
 const DEFAULT_MEMORY_PROMPT = "Du pflegst kurze Notizen über den Nutzer für ein Langzeitgedächtnis. Du bekommst die bisherigen Notizen und den letzten Gesprächsausschnitt. Übernimm nur dauerhafte, persönliche Dinge: Name, Wohnort, Beruf, Familie, Haustiere, Vorlieben und Abneigungen, Pläne und wichtige Ereignisse (mit Datum). Keine Smalltalk-Details, nichts über Leo selbst, nichts Erfundenes, keine Zeilen darüber, was du (noch) nicht weißt, und keine Einträge nur dafür, dass ihr miteinander gesprochen habt. Gib die vollständigen, aktualisierten Notizen zurück, höchstens 20 kurze Zeilen, jede beginnt mit \"- \". Wenn es nichts Neues gibt, antworte nur mit: UNVERÄNDERT";
 // Test-Key (auf Wunsch fest eingebaut). In Teilen gespeichert, damit GitHub ihn nicht automatisch sperren lässt.
 // Achtung: Das Repo ist öffentlich – jeder, der den Code liest, kann diesen Key benutzen.
@@ -65,7 +66,14 @@ let cfg = { ...DEFAULTS, ...(store.get("voice.cfg") || {}) };
 if (!cfg.key) cfg.key = BUILTIN_KEY;
 if (cfg.speed === 1.05) cfg.speed = 1.2; // alter Standard war zu langsam
 if (cfg.silence === 700) cfg.silence = 800; // etwas mehr Luft, damit Sätze nicht zerhackt werden
-if (!cfg.system || cfg.system === OLD_SYSTEM || cfg.system === V12_SYSTEM || cfg.system === V16_SYSTEM) cfg.system = DEFAULT_SYSTEM; // alte Standard-Anweisung aktualisieren
+if (!cfg.system || cfg.system === OLD_SYSTEM || cfg.system === V12_SYSTEM || cfg.system === V16_SYSTEM || cfg.system === V20_SYSTEM) cfg.system = DEFAULT_SYSTEM; // alte Standard-Anweisung aktualisieren
+// Groq merkt sich gleiche Anfänge von Anfragen (Prompt-Cache): solche Wörter zählen NICHT gegen
+// das Tageslimit und kommen schneller zurück. Darum bleibt der Systemprompt über das Gespräch
+// gleich, und die minutengenaue Uhrzeit kommt als kleine Notiz ans Ende (siehe timeNote).
+function timeNote() {
+  if (cfg.system.includes("{uhrzeit}")) return null; // eigene Anweisung mit {uhrzeit}: alte Variante
+  return { role: "system", content: `Notiz: Es ist jetzt ${new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr.` };
+}
 function systemPrompt() {
   const now = new Date();
   return cfg.system
@@ -145,10 +153,10 @@ function setState(s, text) {
   ui.talkLbl.textContent = mic ? "Beenden" : "Starten";
   ui.talk.setAttribute("aria-label", mic ? "Gespräch beenden" : "Gespräch starten");
   const labels = {
-    idle: mic ? "Tippen, um das Gespräch zu starten" : "Tipp auf Starten und rede einfach los",
-    listening: micMuted ? "Mikro stumm – tipp auf „Stumm an“, um wieder zu reden" : "einfach reden – kurze Pause, dann antworte ich",
-    thinking: "einen Moment …",
-    speaking: micMuted ? "Mikro stumm – ich rede ungestört zu Ende" : "sprich einfach dazwischen, um mich zu unterbrechen",
+    idle: "Tipp auf die Kugel und sprich los",
+    listening: micMuted ? "Mikro ist stumm" : "Ich höre zu …",
+    thinking: "Ich überlege …",
+    speaking: micMuted ? "Leo spricht · Mikro stumm" : "Leo spricht · einfach dazwischenreden",
   };
   setStatus(text ?? labels[s]);
 }
@@ -175,7 +183,8 @@ function renderChat() {
   if (!history.length) {
     const e = document.createElement("p");
     e.className = "empty";
-    e.textContent = "Hey, ich bin Leo. Tipp unten auf Starten und rede einfach los.";
+    const b = document.createElement("b"); b.textContent = "Leo";
+    e.append("Hey, ich bin ", b, ". Worüber wollen wir quatschen?");
     ui.log.append(e);
   }
   const lastBot = history.map((m) => m.role).lastIndexOf("assistant");
@@ -242,6 +251,7 @@ function fogFrame(ts) {
   fogState.lvl += (lvl - fogState.lvl) * (lvl > fogState.lvl ? 0.5 : 0.12);
   fogState.rise += (rise - fogState.rise) * 0.08;
   ui.fog.style.setProperty("--lvl", fogState.lvl.toFixed(3));
+  ui.talk.style.setProperty("--lvl", fogState.lvl.toFixed(3));
   ui.fog.style.setProperty("--rise", fogState.rise.toFixed(3));
   requestAnimationFrame(fogFrame);
 }
@@ -441,10 +451,14 @@ function getZonos() {
     if (!adapter) throw new Error("Dieses Gerät hat kein WebGPU – die HD-Stimme geht hier nicht");
     const info = adapter.info || {};
     log(`WebGPU: ${info.vendor || "?"} ${info.architecture || ""} · max. Puffer ${bytesText(adapter.limits.maxBufferSize)}`);
-    log("Prüfe Verbindung zu Hugging Face …");
-    const probe = await fetch(ZONOS_BASE + "voices/voices.json").catch((e) => ({ ok: false, status: e.message }));
-    log(`Verbindung: ${probe.ok ? "ok" : `Fehler ${probe.status}`}`);
-    if (!probe.ok) throw new Error(`Keine Verbindung zum Modell-Server (${probe.status})`);
+    // Verbindungstest nur, solange das Modell noch nicht komplett auf dem Gerät ist:
+    // danach startet die Stimme ohne eine einzige Anfrage an Hugging Face (auch offline).
+    if ((await zonosStatus()) !== "complete") {
+      log("Prüfe Verbindung zu Hugging Face …");
+      const probe = await fetch(ZONOS_BASE + "backbone/shard-010.bin", { method: "HEAD" }).catch((e) => ({ ok: false, status: e.message }));
+      log(`Verbindung: ${probe.ok ? "ok" : `Fehler ${probe.status}`}`);
+      if (!probe.ok) throw new Error(`Keine Verbindung zum Modell-Server (${probe.status})`);
+    }
     ld.phase.textContent = "Starte die Stimme …";
     const { engine, localFetch } = await import("./vendor/zonos/engine.js");
     engine.onFatal?.((m) => { log(`HD-Engine Fehler: ${m}`); loaderFailed(`Fehler in der Stimme: ${m}`); });
@@ -476,6 +490,7 @@ function getZonos() {
       log(`Probelauf: ${secs.toFixed(1)} s Rechenzeit für ${audio.toFixed(1)} s Sprache (${(audio / secs).toFixed(1)}× Echtzeit)`);
       zonosWarm = true;
       renderMeta();
+      fxFor = [cfg.zvoice, cfg.vprofile || DEFAULT_PROFILE, cfg.speed].join("|");
       prepareFx(z);
     }).catch((e) => log(`Probelauf-Fehler: ${e.message}`));
     store.set("voice.zonosLoading", null);
@@ -589,17 +604,40 @@ function firstWord(a, rate) {
   return null;
 }
 async function prepareFx(z) {
-  // Die Stimme rechnet immer nur einen Auftrag gleichzeitig: Reaktionen nur erzeugen, wenn Leo gerade nicht antwortet
-  await sleep(4000);
+  // Einmal erzeugte Reaktionen bleiben gespeichert (pro Stimme, Klang und Tempo): beim nächsten Start
+  // muss der Grafikchip sie nicht neu rechnen und ist sofort frei für die erste Antwort.
+  const store_ = await caches.open("voice-fx").catch(() => null);
+  const keyOf = (t) => `./fx/${encodeURIComponent([cfg.zvoice, cfg.vprofile || DEFAULT_PROFILE, cfg.speed, t].join("|"))}.wav`;
+  let fresh = 0;
   for (const kind of ["ack", "bc"]) for (const t of FX_TEXTS[kind]) {
-    while (state === "thinking" || state === "speaking") await sleep(1500);
+    const key = keyOf(t);
     try {
+      const hit = await store_?.match(key);
+      if (hit) {
+        const blob = await hit.blob();
+        fxClips[kind].push({ url: URL.createObjectURL(blob), dur: Number(hit.headers.get("x-dur")) || 0.5, text: t.split(",")[0] });
+        continue;
+      }
+      if (!fresh++) await sleep(4000); // Die Stimme rechnet nur einen Auftrag gleichzeitig: erst kurz Luft lassen
+      while (state === "thinking" || state === "speaking") await sleep(1500);
       const r = await zonosGenerate(z, t, undefined, moodControls("neutral"));
       const w = firstWord(r.audio, r.rate);
-      if (w) fxClips[kind].push({ url: wavUrl(w, r.rate), dur: w.length / r.rate, text: t.split(",")[0] });
+      if (!w) continue;
+      const blob = wavBlob(w, r.rate), dur = w.length / r.rate;
+      fxClips[kind].push({ url: URL.createObjectURL(blob), dur, text: t.split(",")[0] });
+      store_?.put(key, new Response(blob, { headers: { "content-type": "audio/wav", "x-dur": String(dur) } })).catch(() => {});
     } catch (e) { log(`Reaktion "${t}" nicht erzeugt: ${e.message}`); }
   }
-  log(`Kurze Reaktionen bereit: ${fxClips.ack.map((c) => c.text).join(", ")} · ${fxClips.bc.map((c) => c.text).join(", ")}`);
+  log(`Kurze Reaktionen bereit (${fresh ? `${fresh} neu erzeugt` : "alle aus dem Speicher"}): ${fxClips.ack.map((c) => c.text).join(", ")} · ${fxClips.bc.map((c) => c.text).join(", ")}`);
+}
+// Stimme, Klang oder Tempo geändert? Dann passen die kurzen Reaktionen nicht mehr: neu laden/erzeugen.
+let fxFor = "";
+function refreshFx() {
+  const id = [cfg.zvoice, cfg.vprofile || DEFAULT_PROFILE, cfg.speed].join("|");
+  if (!zonosReady || id === fxFor) return;
+  fxFor = id;
+  fxClips.ack = []; fxClips.bc = [];
+  getZonos().then(prepareFx).catch(() => {});
 }
 function playFx(kind) {
   const list = fxClips[kind].filter((c) => c !== fxLast);
@@ -735,7 +773,18 @@ async function startMic() {
       }
     }
   }
-  mic = {
+  // Mikro geht verloren (Anruf, Siri, anderes App-Audio, Bildschirm aus)? Dann sauber beenden statt
+  // still weiter "Ich höre zu" anzuzeigen, während nichts mehr ankommt.
+  const lost = (why) => { if (mic === me) { log(`Mikro verloren: ${why}`); endConversation(`Gespräch pausiert (${why}) – tipp auf die Kugel zum Weitermachen`); } };
+  stream.getTracks().forEach((t) => t.addEventListener("ended", () => lost("Mikro beendet")));
+  ctx.addEventListener("statechange", () => {
+    log(`Mikro-Audio: ${ctx.state}`);
+    if (ctx.state === "interrupted") lost("Audio unterbrochen");
+    // Kurz "suspended" kommt auf dem iPhone auch beim Umschalten der Audio-Ausgabe vor: erst wiederbeleben
+    else if (ctx.state === "suspended" && document.visibilityState === "visible")
+      ctx.resume().catch(() => {}).finally(() => setTimeout(() => { if (ctx.state !== "running") lost("Audio unterbrochen"); }, 1500));
+  });
+  const me = mic = {
     stop() {
       if (node) node.port.onmessage = null;
       if (proc) proc.onaudioprocess = null;
@@ -745,6 +794,7 @@ async function startMic() {
     },
   };
   log(`Mikro an (${rate} Hz)`);
+  keepAwake(true);
   $("#mute").hidden = false;
   ui.muteLbl.textContent = "Stumm";
 }
@@ -761,6 +811,7 @@ $("#mute").addEventListener("click", () => setMuted(!micMuted));
 function stopMic() {
   mic?.stop();
   mic = null;
+  keepAwake(false);
   setMuted(false);
   $("#mute").hidden = true;
   ui.muteLbl.textContent = "";
@@ -852,15 +903,15 @@ async function to16k(audio, rate) {
     return out;
   }
 }
-async function transcribe(audio, rate) {
-  const out = await to16k(audio, rate);
+async function transcribe(audio, rate, model = cfg.stt || "whisper-large-v3", pre = null) {
+  const out = pre || await to16k(audio, rate);
   // leise Aufnahmen anheben
   let peak = 0;
   for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i]));
-  if (peak > 0.001 && peak < 0.5) { const g = Math.min(8, 0.8 / peak); for (let i = 0; i < out.length; i++) out[i] *= g; }
+  if (!pre && peak > 0.001 && peak < 0.5) { const g = Math.min(8, 0.8 / peak); for (let i = 0; i < out.length; i++) out[i] *= g; }
   const fd = new FormData();
   fd.append("file", wavBlob(out, 16000), "speech.wav");
-  fd.append("model", cfg.stt || "whisper-large-v3");
+  fd.append("model", model);
   fd.append("language", "de");
   // Kontext hilft beim Erkennen: Leos letzte Antwort
   const lastBot = [...history].reverse().find((m) => m.role === "assistant")?.content || "";
@@ -869,6 +920,8 @@ async function transcribe(audio, rate) {
   fd.append("response_format", "json");
   const key = cfg.provider === "groq" ? cfg.key : BUILTIN_KEY;
   const res = await fetch(STT_URL, { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: fd });
+  // Limit der Spracherkennung erreicht (20 pro Minute): auf das zweite Whisper-Modell ausweichen, eigenes Limit
+  if (res.status === 429 && model !== "whisper-large-v3-turbo") { log(`Erkennungs-Limit bei ${model} – nehme turbo`); return transcribe(audio, rate, "whisper-large-v3-turbo", out); }
   if (!res.ok) throw new Error(await apiError(res));
   return ((await res.json()).text || "").trim();
 }
@@ -925,7 +978,10 @@ async function streamOnce(model, messages, onDelta, signal, onTool) {
       const data = line.slice(5).trim();
       if (data === "[DONE]") return;
       try {
-        const d = JSON.parse(data).choices?.[0]?.delta || {};
+        const j = JSON.parse(data);
+        const u = j.x_groq?.usage || j.usage;
+        if (u) log(`Tokens: ${u.prompt_tokens} rein (${u.prompt_tokens_details?.cached_tokens ?? 0} aus Cache, zählen nicht), ${u.completion_tokens} raus`);
+        const d = j.choices?.[0]?.delta || {};
         if (d.executed_tools?.length) onTool?.(d.executed_tools);
         if (d.content) onDelta(d.content);
       } catch {}
@@ -1036,7 +1092,13 @@ async function conversation(text) {
       hold = hold ? `${hold} ${t}` : t;
       if (hold && (force || hold.length >= 18)) { sp.push(hold); hold = ""; first = false; }
     };
-    const messages = [{ role: "system", content: systemPrompt() }, ...history.slice(-(cfg.memory || 12))];
+    // Verlauf in Stufen kürzen (nicht jede Runde um eins verschieben), damit der Anfang der Anfrage
+    // gleich bleibt und Groq ihn aus dem Cache nimmt.
+    const keep = cfg.memory || 12, step = Math.max(2, Math.round(keep / 2));
+    let from = Math.max(0, history.length - keep);
+    from -= from % step;
+    const recent = history.slice(from), note = timeNote();
+    const messages = [{ role: "system", content: systemPrompt() }, ...recent.slice(0, -1), ...(note ? [note] : []), ...recent.slice(-1)];
     await streamChat(messages, (d) => {
       timing.token ??= performance.now();
       raw += d;
@@ -1128,13 +1190,39 @@ ui.talk.addEventListener("click", () => {
       setStatus(err.name === "NotAllowedError" ? "Mikrofon nicht erlaubt – in den Einstellungen des Handys freigeben." : `Mikro-Fehler: ${err.message}`, true);
     });
 });
-function endConversation() {
+function endConversation(why) {
   interrupt();
   stopMic();
   carry = "";
-  setState("idle", "Gespräch beendet – tippen zum Starten");
+  setState("idle", typeof why === "string" ? why : "Gespräch beendet – tipp auf die Kugel zum Starten");
 }
+// Bildschirm bleibt an, solange das Gespräch läuft (sonst sperrt das iPhone und das Mikro ist weg)
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && !wakeLock && navigator.wakeLock && document.visibilityState === "visible") {
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeLock.addEventListener("release", () => { wakeLock = null; });
+    } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) { log(`Bildschirm-wach: ${e.message}`); }
+}
+// App in den Hintergrund: iOS nimmt dort das Mikro weg. Gespräch pausieren statt hängen zu bleiben.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden" && mic) endConversation("Gespräch pausiert – tipp auf die Kugel zum Weitermachen");
+});
 ui.end.addEventListener("click", endConversation);
+// Tastatur-Knopf: Eingabefeld ein- und ausblenden
+$("#kb").addEventListener("click", () => {
+  const form = $("#typeForm"), open = form.hidden;
+  form.hidden = !open;
+  $("#kb").setAttribute("aria-pressed", String(open));
+  if (open) $("#typeInput").focus();
+});
+// Start-Animation: mindestens ~2 s ab Seitenstart zeigen, dann ausblenden und entfernen
+{
+  const sp = document.getElementById("splash");
+  if (sp) setTimeout(() => { sp.classList.add("out"); setTimeout(() => sp.remove(), 600); }, Math.max(300, 2100 - performance.now()));
+}
 $("#typeForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const input = $("#typeInput");
@@ -1249,6 +1337,7 @@ $("#settingsForm").addEventListener("submit", (e) => {
   };
   store.set("voice.cfg", cfg);
   store.set("voice.memory", f.memoryText.value.trim());
+  refreshFx();
   renderMeta();
   startZonos();
   setStatus(cfg.key ? "Gespeichert – tippen und losreden" : "Ohne API-Key geht es noch nicht", !cfg.key);
@@ -1324,7 +1413,7 @@ function renderLab() {
     const take = document.createElement("button");
     take.className = "take"; take.textContent = key === cur ? "Aktiv" : "Nehmen";
     take.addEventListener("click", () => {
-      cfg.vprofile = key; store.set("voice.cfg", cfg);
+      cfg.vprofile = key; store.set("voice.cfg", cfg); refreshFx();
       f.vprofile.value = key;
       log(`Klang gewählt: ${p.label}`);
       renderLab();

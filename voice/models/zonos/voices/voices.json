@@ -1,0 +1,16 @@
+[
+ {
+  "id": "default_09d206a5b067ae71",
+  "label": "Liesel de F 1",
+  "file": "German/Liesel_de_F_1.mp3",
+  "codes": "German/Liesel_de_F_1.codes.npy",
+  "embedding": "German/Liesel_de_F_1.embedding.npy"
+ },
+ {
+  "id": "default_ec650ef042ed1f14",
+  "label": "Wolfgang de M 1",
+  "file": "German/Wolfgang_de_M_1.mp3",
+  "codes": "German/Wolfgang_de_M_1.codes.npy",
+  "embedding": "German/Wolfgang_de_M_1.embedding.npy"
+ }
+]
