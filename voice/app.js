@@ -107,6 +107,8 @@ function getPhonon() {
       progress: (p) => { if (p < 100) setStatus(`Stimme wird geladen … ${Math.round(p)} %`); },
     });
     fillVoices(tts.voices);
+    // Einmal still aufwärmen, damit die erste echte Antwort nicht auf das Einrichten warten muss.
+    await tts.speak("Hallo.", { voice: cfg.voice }).catch(() => {});
     voiceBackend = tts.backend?.name === "webgpu" ? "Grafikchip" : "Prozessor";
     renderMeta();
     return tts;
@@ -147,6 +149,7 @@ class PhononSpeaker {
     if (!url) { this.busy = false; this.idle?.(); return; }
     this.busy = true;
     if (state === "thinking") setState("speaking");
+    if (!timing.sound) { timing.sound = performance.now(); showTiming(); }
     player.src = url;
     player.onended = player.onerror = () => { URL.revokeObjectURL(url); this.next(); };
     player.play().catch((e) => {
@@ -171,7 +174,7 @@ class BrowserSpeaker {
     u.rate = cfg.speed;
     if (this.voice) u.voice = this.voice;
     this.last = new Promise((res) => { u.onend = u.onerror = res; });
-    u.onstart = () => { if (state === "thinking") setState("speaking"); };
+    u.onstart = () => { if (state === "thinking") setState("speaking"); if (!timing.sound) { timing.sound = performance.now(); showTiming(); } };
     speechSynthesis.speak(u);
   }
   done() { return this.last; }
@@ -189,26 +192,30 @@ let stopEars = null;
 function hear() {
   return SR ? hearWebSpeech() : hearWhisper();
 }
+const SILENCE_MS = 700;
 function hearWebSpeech() {
   return new Promise((resolve, reject) => {
     const r = new SR();
     r.lang = "de-DE";
     r.interimResults = true;
     r.continuous = false;
-    let final = "";
+    let final = "", interim = "", quiet;
     r.onresult = (e) => {
-      let interim = "";
+      interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const t = e.results[i][0].transcript;
         if (e.results[i].isFinal) final += t; else interim += t;
       }
       showYou((final + interim).trim(), !!interim);
+      // Nicht auf die lange Pause des Browsers warten: 0,7 s ohne neue Wörter = fertig gesprochen.
+      clearTimeout(quiet);
+      quiet = setTimeout(() => { timing.heard = performance.now(); r.stop(); }, SILENCE_MS);
     };
     r.onerror = (e) => {
       if (e.error === "no-speech" || e.error === "aborted") return;
       reject(new Error(e.error === "not-allowed" ? "Mikrofon nicht erlaubt" : `Spracherkennung: ${e.error}`));
     };
-    r.onend = () => { stopEars = null; resolve(final.trim()); };
+    r.onend = () => { clearTimeout(quiet); stopEars = null; timing.heard ??= performance.now(); resolve((final || interim).trim()); };
     stopEars = () => r.stop();
     r.start();
   });
@@ -288,9 +295,9 @@ function takeSentences(buf, first) {
   }
   let rest = buf.slice(last);
   // Erster Satz sehr lang? Schon am Komma schneiden, damit die Stimme früher loslegt.
-  if (first && !out.length && rest.length > 60) {
+  if (first && !out.length && rest.length > 35) {
     const k = rest.search(/[,;:–]\s[^,;:–]*$/);
-    if (k > 25) { out.push(rest.slice(0, k + 1).trim()); rest = rest.slice(k + 2); }
+    if (k > 12) { out.push(rest.slice(0, k + 1).trim()); rest = rest.slice(k + 2); }
   }
   return { out, rest };
 }
@@ -306,6 +313,12 @@ function speakable(text) {
 
 // ---------- Gesprächsablauf ----------
 let turnCtrl = null;
+let timing = {};
+function showTiming() {
+  if (!timing.heard || !timing.token || !timing.sound) return;
+  const s = (a, b) => ((b - a) / 1000).toFixed(1).replace(".", ",");
+  ui.meta.textContent = `KI ${s(timing.heard, timing.token)} s · Stimme ${s(timing.token, timing.sound)} s · gesamt ${s(timing.heard, timing.sound)} s`;
+}
 let speaker = null;
 
 async function conversation(typed) {
@@ -313,6 +326,8 @@ async function conversation(typed) {
   turnCtrl = ctrl;
   try {
     let text = typed;
+    timing = {};
+    if (typed) timing.heard = performance.now();
     if (!text) {
       setState("listening");
       showYou("");
@@ -330,6 +345,7 @@ async function conversation(typed) {
     let full = "", pending = "", first = true;
     const messages = [{ role: "system", content: cfg.system }, ...history.slice(-MAX_HISTORY)];
     await streamChat(messages, (d) => {
+      timing.token ??= performance.now();
       full += d;
       pending += d;
       showBot(full);
