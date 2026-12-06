@@ -6,7 +6,7 @@
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 2;
+const APP_VERSION = 3;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -36,7 +36,7 @@ const DEFAULT_SYSTEM =
 const BUILTIN_KEY = ["gsk_EiDMxKVSwz8956", "Cd51yPWGdyb3FY", "gcLuh7EXDQYcVYjXxIkcrUYZ"].join("");
 const DEFAULTS = {
   provider: "groq", base: PRESETS.groq.base, model: PRESETS.groq.model, key: BUILTIN_KEY,
-  tts: "phonon", voice: "Mats", speed: 1.05, system: DEFAULT_SYSTEM,
+  tts: "zonos", voice: "Mats", zvoice: "Wolfgang", speed: 1.05, system: DEFAULT_SYSTEM,
 };
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
@@ -83,7 +83,10 @@ function showBot(text) {
   ui.bot.textContent = text;
 }
 function renderMeta() {
-  const voice = cfg.tts === "phonon" ? `Phonon · ${cfg.voice}${voiceBackend ? ` (${voiceBackend})` : ""}` : "Browser-Stimme";
+  const voice =
+    cfg.tts === "zonos" && zonosReady ? `ZONOS3 HD · ${cfg.zvoice}` :
+    cfg.tts === "zonos" ? `HD-Stimme lädt${zonosPct ? ` (${zonosPct})` : ""} · bis dahin Phonon` :
+    cfg.tts === "phonon" ? `Phonon · ${cfg.voice}${voiceBackend ? ` (${voiceBackend})` : ""}` : "Browser-Stimme";
   ui.meta.textContent = `${cfg.model || "kein Modell"} · ${voice}`;
 }
 
@@ -150,8 +153,9 @@ function fillVoices(voices) {
 
 // Ein "Sprecher" pro Antwort. Der erste Satz wird sofort vertont (schneller Start), alles was
 // währenddessen nachkommt, wird zu einem Stück zusammengefasst: weniger Übergänge, keine Lücken.
-class PhononSpeaker {
-  constructor(signal) {
+class LocalSpeaker {
+  constructor(signal, synth) {
+    this.synth = synth;
     this.signal = signal; this.pending = []; this.generating = false; this.waiters = [];
     this.queue = []; this.busy = false; this.error = null; this.idle = null; this.rate = 24000;
   }
@@ -163,10 +167,9 @@ class PhononSpeaker {
       while (this.pending.length && !this.signal.aborted) {
         const text = this.pending.splice(0).join(" ");
         log(`Vertone ${text.length} Zeichen`);
-        const tts = await getPhonon();
-        const speech = await tts.speak(text, { voice: cfg.voice, speed: cfg.speed, signal: this.signal });
-        this.rate = speech.sampleRate;
-        if (!this.signal.aborted) this.enqueue(trimSilence(speech.audio, speech.sampleRate));
+        const speech = await this.synth(text, this.signal);
+        this.rate = speech.rate;
+        if (!this.signal.aborted) this.enqueue(trimSilence(speech.audio, speech.rate));
       }
     } catch (e) {
       if (!this.signal.aborted) this.error = e;
@@ -218,6 +221,67 @@ class PhononSpeaker {
   }
   stop() { player.pause(); this.queue = []; this.pending = []; this.busy = false; this.idle?.(); }
 }
+const phononSynth = async (text, signal) => {
+  const tts = await getPhonon();
+  const sp = await tts.speak(text, { voice: cfg.voice, speed: cfg.speed, signal });
+  return { audio: sp.audio, rate: sp.sampleRate };
+};
+
+// ---------- HD-Stimme: ZONOS3-Mini (Zyphra) ----------
+// ~1 GB, läuft per WebGPU komplett im Browser. Engine: Zyphras eigener Browser-Build (vendor/zonos, MIT),
+// Gewichte direkt aus dem Hugging-Face-Repo (Apache 2.0), danach im Gerätespeicher.
+const ZONOS_BASE = "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/2921b8821772b0bd10a04456863d21abf9d2f283/web/";
+const ZONOS_VOICES = { Wolfgang: "Wolfgang de M 1", Liesel: "Liesel de F 1" };
+let zonosPromise, zonosReady = false, zonosPct = "", zonosSpeakers = {};
+function getZonos() {
+  zonosPromise ??= (async () => {
+    const adapter = await navigator.gpu?.requestAdapter?.().catch(() => null);
+    if (!adapter) throw new Error("Kein WebGPU – HD-Stimme geht hier nicht");
+    const { engine, localFetch } = await import("./vendor/zonos/engine.js");
+    const fmt = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`);
+    await engine.init((p) => {
+      zonosPct = p.total ? `${fmt(p.loaded)} von ${fmt(p.total)}` : "";
+      // Download fertig, jetzt kommt das Laden in den Grafikspeicher: stürzt die Seite hier ab,
+      // ist das Handy zu schwach – das merken wir uns für den nächsten Start.
+      if (p.total && p.loaded >= p.total && !store.get("voice.zonosLoading")) store.set("voice.zonosLoading", Date.now());
+      renderMeta();
+    }, { base: ZONOS_BASE });
+    const { speakers } = await (await localFetch("/v2/speakers")).json();
+    for (const [name, label] of Object.entries(ZONOS_VOICES)) {
+      const sp = speakers.find((x) => x.label === label || (x.original_name || "").startsWith(name + "_de"));
+      if (sp) zonosSpeakers[name] = sp.id;
+    }
+    if (!Object.keys(zonosSpeakers).length) throw new Error("Keine deutschen HD-Stimmen gefunden");
+    const z = { localFetch };
+    await zonosGenerate(z, "Hallo.").catch(() => {}); // aufwärmen
+    store.set("voice.zonosLoading", null);
+    zonosReady = true;
+    log(`HD-Stimme bereit (${Object.keys(zonosSpeakers).join(", ")})`);
+    renderMeta();
+    return z;
+  })();
+  zonosPromise.catch((e) => {
+    store.set("voice.zonosLoading", null);
+    log(`HD-Stimme Fehler: ${e.message}`);
+    zonosPromise = undefined;
+  });
+  return zonosPromise;
+}
+async function zonosGenerate(z, text, signal) {
+  const id = zonosSpeakers[cfg.zvoice] || Object.values(zonosSpeakers)[0];
+  const res = await z.localFetch("/v2/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, language: "de", speaker_mode: "embedding", speaker_embedding_id: id, stream: true, format: "pcm" }),
+    signal,
+  });
+  if (!res.ok) throw new Error(`HD-Stimme: Fehler ${res.status}`);
+  const buf = await res.arrayBuffer();
+  const rate = Number(res.headers.get("x-audio-sample-rate")) || 44100;
+  return { audio: new Float32Array(buf, 0, Math.floor(buf.byteLength / 4)), rate };
+}
+const zonosSynth = async (text, signal) => zonosGenerate(await getZonos(), text, signal);
+
 // Stille am Anfang und Ende eines Stücks abschneiden (sonst entstehen lange Pausen zwischen Sätzen).
 function trimSilence(a, rate) {
   const win = Math.round(rate * 0.01), th = 0.015;
@@ -472,7 +536,9 @@ async function conversation(text) {
   try {
     setState("thinking");
     showBot("");
-    speaker = cfg.tts === "phonon" ? new PhononSpeaker(ctrl.signal) : new BrowserSpeaker(ctrl.signal);
+    speaker =
+      cfg.tts === "zonos" && zonosReady ? new LocalSpeaker(ctrl.signal, zonosSynth) :
+      cfg.tts === "browser" ? new BrowserSpeaker(ctrl.signal) : new LocalSpeaker(ctrl.signal, phononSynth);
     const sp = speaker;
     let full = "", pending = "", first = true;
     const messages = [{ role: "system", content: cfg.system }, ...history.slice(-MAX_HISTORY)];
@@ -560,7 +626,7 @@ $("#typeForm").addEventListener("submit", (e) => {
 const dlg = $("#settings");
 const f = {
   provider: $("#provider"), key: $("#key"), model: $("#model"), base: $("#base"), tts: $("#tts"),
-  voice: $("#voice"), speed: $("#speed"), system: $("#system"),
+  voice: $("#voice"), zvoice: $("#zvoice"), speed: $("#speed"), system: $("#system"),
 };
 function syncProviderUi() {
   const p = PRESETS[f.provider.value];
@@ -573,6 +639,7 @@ function openSettings() {
   for (const k of ["provider", "key", "model", "base", "tts", "speed", "system"]) f[k].value = cfg[k];
   if (![...f.voice.options].some((o) => o.value === cfg.voice)) f.voice.add(new Option(cfg.voice, cfg.voice));
   f.voice.value = cfg.voice;
+  f.zvoice.value = cfg.zvoice;
   $("#speedOut").textContent = `${cfg.speed.toFixed(2)}×`;
   syncProviderUi();
   dlg.showModal();
@@ -612,11 +679,13 @@ $("#settingsForm").addEventListener("submit", (e) => {
     base: (f.provider.value === "custom" ? f.base.value : PRESETS[f.provider.value].base).trim(),
     tts: f.tts.value,
     voice: f.voice.value,
+    zvoice: f.zvoice.value,
     speed: +f.speed.value,
     system: f.system.value.trim() || DEFAULT_SYSTEM,
   };
   store.set("voice.cfg", cfg);
   renderMeta();
+  startZonos();
   setStatus(cfg.key ? "Gespeichert – tippen und losreden" : "Ohne API-Key geht es noch nicht", !cfg.key);
 });
 $("#openSettings").addEventListener("click", openSettings);
@@ -640,8 +709,31 @@ if (!navigator.mediaDevices?.getUserMedia) setStatus("Kein Mikrofon verfügbar �
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch((e) => console.warn("SW", e));
 navigator.storage?.persist?.().catch(() => {});
 
-// Stimme gleich beim Öffnen laden (liegt mit auf der Website, danach im Gerätespeicher).
-if (cfg.tts === "phonon") {
+// HD-Stimme im Hintergrund laden. Ist die Seite beim letzten Laden abgestürzt (zu wenig Speicher),
+// bleibt es bei Phonon.
+function startZonos() {
+  if (cfg.tts !== "zonos") return;
+  const crashed = store.get("voice.zonosLoading");
+  if (crashed && Date.now() - crashed < 7 * 864e5) {
+    log("HD-Stimme ist beim letzten Laden abgestürzt – nehme Phonon");
+    cfg.tts = "phonon";
+    renderMeta();
+    setStatus("Die HD-Stimme war für dieses Handy zu groß – ich nutze wieder Phonon.", true);
+    store.set("voice.zonosLoading", null);
+    return;
+  }
+  getZonos().catch((e) => {
+    cfg.tts = "phonon";
+    renderMeta();
+    setStatus(`HD-Stimme geht hier nicht (${e.message}) – ich nutze Phonon.`, true);
+  });
+}
+startZonos();
+// Normal geschlossen (nicht abgestürzt)? Dann ist das kein Grund, die HD-Stimme abzuschalten.
+addEventListener("pagehide", () => { if (!zonosReady) store.set("voice.zonosLoading", null); });
+
+// Schnelle Stimme gleich beim Öffnen laden (liegt mit auf der Website, danach im Gerätespeicher).
+if (cfg.tts !== "browser") {
   getPhonon()
     .then(() => { if (state === "idle") setStatus("Bereit – tippen, um das Gespräch zu starten"); })
     .catch((err) => {
