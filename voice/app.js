@@ -6,7 +6,7 @@
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 14;
+const APP_VERSION = 15;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -156,8 +156,8 @@ function showBot(text) {
 }
 function renderMeta() {
   const voice =
-    cfg.tts === "zonos" && zonosReady && zonosWarm ? `ZONOS3 HD · ${cfg.zvoice}` :
-    cfg.tts === "zonos" && zonosReady ? "HD-Stimme wärmt sich auf · bis dahin Phonon" :
+    cfg.tts === "zonos" && zonosReady ? `ZONOS3 HD · ${cfg.zvoice}` :
+    cfg.tts === "zonos" && zonosPromise ? `HD-Stimme startet${zonosPct ? ` (${zonosPct})` : ""} …` :
     cfg.tts === "zonos" ? `HD-Stimme lädt${zonosPct ? ` (${zonosPct})` : ""} · bis dahin Phonon` :
     cfg.tts === "phonon" ? `Phonon · ${cfg.voice}${voiceBackend ? ` (${voiceBackend})` : ""}` : "Browser-Stimme";
   ui.meta.textContent = `${cfg.model || "kein Modell"} · ${voice}`;
@@ -309,6 +309,7 @@ class LocalSpeaker {
   resume() { if (!this.busy) return; player.play().catch(() => {}); this.armGuard?.(); }
 }
 const phononSynth = async (text, signal) => {
+  if (cfg.tts === "zonos") log("Achtung: Phonon spricht statt HD");
   const tts = await getPhonon();
   const sp = await tts.speak(text, { voice: cfg.voice, speed: cfg.speed, signal });
   return { audio: sp.audio, rate: sp.sampleRate };
@@ -384,7 +385,8 @@ async function zonosGenerate(z, text, signal) {
   const res = await z.localFetch("/v2/generate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, language: "de", speaker_mode: "embedding", speaker_embedding_id: id, stream: true, format: "pcm" }),
+    // Fester Seed und etwas ruhigeres Sampling: jedes Stück klingt nach derselben Person
+    body: JSON.stringify({ text, language: "de", speaker_mode: "embedding", speaker_embedding_id: id, stream: true, format: "pcm", seed: ZONOS_SEED, temperature: 0.6 }),
     signal,
   });
   if (!res.ok) throw new Error(`HD-Stimme: Fehler ${res.status}`);
@@ -392,7 +394,13 @@ async function zonosGenerate(z, text, signal) {
   const rate = Number(res.headers.get("x-audio-sample-rate")) || 44100;
   return { audio: new Float32Array(buf, 0, Math.floor(buf.byteLength / 4)), rate };
 }
-const zonosSynth = async (text, signal) => zonosGenerate(await getZonos(), text, signal);
+const ZONOS_SEED = 4242;
+const zonosSynth = async (text, signal) => {
+  let z;
+  if (!zonosReady) setStatus("HD-Stimme startet noch – gleich geht's los …");
+  try { z = await getZonos(); } catch (e) { log(`HD-Stimme nicht verfügbar (${e.message}) – nehme Phonon`); return phononSynth(text, signal); }
+  return zonosGenerate(z, text, signal);
+};
 
 // Stille am Anfang und Ende eines Stücks abschneiden (sonst entstehen lange Pausen zwischen Sätzen).
 function trimSilence(a, rate) {
@@ -699,7 +707,7 @@ async function conversation(text) {
     setState("thinking");
     showBot("");
     speaker =
-      cfg.tts === "zonos" && zonosReady && zonosWarm ? new LocalSpeaker(ctrl.signal, zonosSynth) :
+      cfg.tts === "zonos" && (zonosReady || zonosPromise) ? new LocalSpeaker(ctrl.signal, zonosSynth) :
       cfg.tts === "browser" ? new BrowserSpeaker(ctrl.signal) : new LocalSpeaker(ctrl.signal, phononSynth);
     const sp = speaker;
     let full = "", pending = "", first = true;
