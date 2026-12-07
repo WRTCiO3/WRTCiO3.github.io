@@ -8,7 +8,7 @@ import { CLOUD_VOICES, cloudVoice, cloudSpeak, API_NAMES } from "./cloud.js";
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 23;
+const APP_VERSION = 24;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -152,6 +152,10 @@ function systemPrompt() {
     window.history.replaceState(null, "", location.pathname + location.search);
   }
 }
+// Seit v24 spricht Leo immer mit seiner festen Fish-Audio-Stimme (keine Auswahl mehr, kein 1-GB-Download).
+cfg.tts = "cloud"; cfg.cloud = "leo";
+// Gratis-Kontingent heute aufgebraucht? Dann bis morgen die eingebaute iPhone-Stimme als Notlösung.
+const cloudOutToday = () => store.get("voice.cloudOut") === new Date().toDateString();
 // Gedächtnis: so viele letzte Nachrichten gehen mit (Einstellung). Wenige = schneller und sparsamer (Groq free: 8.000 Token/Minute).
 // ---------- Chats ----------
 // Mehrere Chats, gespeichert auf dem Gerät. Wird die App frisch gestartet (weggewischt und neu geöffnet),
@@ -289,7 +293,7 @@ function renderMeta() {
     cfg.tts === "phonon" ? `Phonon · ${cfg.voice}${voiceBackend ? ` (${voiceBackend})` : ""}` : "Browser-Stimme";
   ui.meta.textContent = `${voice}${cfg.search ? " · Websuche an" : ""}`;
   const chip = document.getElementById("modeChip");
-  if (chip) { chip.hidden = cfg.tts !== "cloud"; chip.textContent = "Cloud"; chip.title = voice; }
+  if (chip) chip.hidden = true;
 }
 
 // ---------- Nebel-Animation ----------
@@ -431,13 +435,23 @@ class LocalSpeaker {
   }
   async pump() {
     if (this.generating) return;
+    // Cloud-Stimme: Das Gratis-Kontingent zählt Anfragen. Kurz warten, ob die Antwort gleich komplett ist,
+    // und dann alles in EINER Anfrage vertonen (höchstens ~1 s später, dafür doppelt so viele Antworten pro Tag).
+    if (this.synth === cloudSynth && !this.streamDone && this.pending.length) {
+      this.firstAt ??= performance.now();
+      const wait = 1000 - (performance.now() - this.firstAt);
+      if (wait > 0) { clearTimeout(this.holdT); this.holdT = setTimeout(() => this.pump(), wait); return; }
+    }
     this.generating = true;
     try {
       while (this.pending.length && !this.signal.aborted) {
         // höchstens ~220 Zeichen pro Stück: lange Stücke bricht die Stimme sonst gern vorzeitig ab
         let text = "", idx = [];
         // Cloud: größere Stücke (weniger Anfragen – das Gratis-Kontingent zählt Anfragen)
-        const cap = this.synth === cloudSynth ? cloudVoice(cfg.cloud).max : 180;
+        let cap = this.synth === cloudSynth ? cloudVoice(cfg.cloud).max : 180;
+        // Lange Antwort: den ersten Satz vorziehen, damit Leo schnell anfängt (dann 2 Anfragen statt 1)
+        if (this.synth === cloudSynth && !this.sentOnce && this.pending.reduce((n, q) => n + q.text.length, 0) > 160) cap = 1;
+        this.sentOnce = true;
         while (this.pending.length && (!text || text.length + this.pending[0].text.length < cap)) {
           const p = this.pending.shift();
           text += (text ? " " : "") + p.text; idx.push(p.idx);
@@ -464,7 +478,17 @@ class LocalSpeaker {
   // Vertonen und prüfen, ob die Stimme vorzeitig aufgehört hat (passiert gern nach einem Punkt).
   // Dann Satz für Satz einzeln neu erzeugen bzw. mit anderem Zufallswert noch einmal.
   async synthChecked(text) {
-    let first = await this.synth(text, this.signal, this);
+    let first;
+    try { first = await this.synth(text, this.signal, this); }
+    catch (e) {
+      if (this.synth !== cloudSynth || !/^LIMIT/.test(e.message)) throw e;
+      // Kontingent leer: diese und alle weiteren Antworten heute mit der eingebauten iPhone-Stimme
+      store.set("voice.cloudOut", new Date().toDateString());
+      log("Gratis-Kontingent der Stimme aufgebraucht – Ersatzstimme bis morgen");
+      setStatus("Leos Stimme hat ihr Gratis-Kontingent für heute verbraucht – bis morgen spricht die iPhone-Stimme.", true);
+      await new Promise((res) => { const u = new SpeechSynthesisUtterance(text); u.lang = "de-DE"; u.onend = u.onerror = res; speechSynthesis.speak(u); });
+      return { audio: new Float32Array(Math.round(this.rate * 0.05)), rate: this.rate };
+    }
     // Dumpfer "Walkie-Talkie"-Klang? (kaum Höhen: Verhältnis der Differenz-Energie sehr klein) → anderer Zufallswert
     if (this.synth === zonosSynth && narrowCheck && !this.signal.aborted && first.audio.length > first.rate * 0.6) {
       const r1 = brightness(first.audio);
@@ -1303,7 +1327,8 @@ async function conversation(text) {
     showBot("");
     speaker =
       cfg.tts === "zonos" && (zonosReady || zonosPromise) ? new LocalSpeaker(ctrl.signal, zonosSynth) :
-      cfg.tts === "cloud" ? new LocalSpeaker(ctrl.signal, cloudSynth) :
+      cfg.tts === "cloud" && !cloudOutToday() ? new LocalSpeaker(ctrl.signal, cloudSynth) :
+      cfg.tts === "cloud" ? new BrowserSpeaker(ctrl.signal) :
       cfg.tts === "browser" ? new BrowserSpeaker(ctrl.signal) : new LocalSpeaker(ctrl.signal, phononSynth);
     const sp = speaker;
     let full = "", raw = "", consumed = 0, first = true, hold = "", searched = false, tagDone = false;
@@ -1343,8 +1368,10 @@ async function conversation(text) {
       setStatus("Sucht im Web …");
       if (cfg.searchPhrase && first && !full) sp.push(cfg.searchPhrase);
     });
+    sp.streamDone = true; // ab jetzt kein Warten mehr auf weiteren Text (Cloud: alles in einer Anfrage)
     const tail = speakable(full.slice(consumed));
     if (tail) say(tail, true); else if (hold) say("", true);
+    sp.pump?.();
     captionTail("");
     full = clean(full).trim();
     history.push({ role: "assistant", content: full });
@@ -1639,6 +1666,11 @@ function chooseVoice(id) {
   setStatus(`Leo spricht jetzt mit ${v.label}${v.lang === "en" ? " – auf Englisch" : ""}`);
 }
 $("#openCloud").addEventListener("click", () => { renderCloud(); cloudDlg.showModal(); });
+// Keine Stimmauswahl mehr (v24): Knopf und Stimm-Einstellungen ausblenden
+$("#openCloud").hidden = true;
+document.getElementById("tts")?.closest("fieldset")?.setAttribute("hidden", "");
+document.getElementById("oaiKey")?.previousElementSibling?.setAttribute("hidden", "");
+document.getElementById("oaiKey")?.setAttribute("hidden", "");
 $("#closeCloud").addEventListener("click", () => cloudDlg.close());
 $("#ldCloud").addEventListener("click", () => { renderCloud(); cloudDlg.showModal(); });
 

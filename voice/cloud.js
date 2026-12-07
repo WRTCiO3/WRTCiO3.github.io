@@ -12,7 +12,11 @@ const REFS = {
 // OpenRouter holt die Aufnahme selbst ab: dafür muss sie öffentlich erreichbar sein (auch beim Testen lokal)
 const PUBLIC_BASE = /^(localhost|127\.|192\.168\.)/.test(location.hostname) ? "https://wrtcio3.github.io/voice/" : location.href;
 
+// Leos feste Stimme: Fish Audio S3 Pro mit einer festen Stimme aus der Fish-Bibliothek (ohne feste Stimme
+// würfelt Fish pro Satz neu – dann springt es zwischen Frau und Mann).
+export const LEO_VOICE_ID = "1999bad54ed943fa985ab21113285f1c";
 export const CLOUD_VOICES = [
+  { id: "leo", group: "Leo", label: "Leo", note: "Fish Audio S3 Pro, feste Stimme", api: "openrouter", model: "fish-audio/s3-pro:free", voice: LEO_VOICE_ID, lang: "de", max: 1000 },
   // OpenRouter, gratis (Gratis-Konto: zusammen 50 Anfragen pro Tag)
   { id: "fish3-wolfgang", group: "OpenRouter · gratis", label: "Fish Audio S3 Pro · Wolfgang", note: "Sehr natürliches Deutsch, Stimme wie Leo HD", api: "openrouter", model: "fish-audio/s3-pro:free", ref: "Wolfgang", lang: "de", max: 400 },
   { id: "fish3-liesel", group: "OpenRouter · gratis", label: "Fish Audio S3 Pro · Liesel", note: "Weibliche Stimme, wie Liesel HD", api: "openrouter", model: "fish-audio/s3-pro:free", ref: "Liesel", lang: "de", max: 400 },
@@ -75,6 +79,6 @@ function cloudError(v, status, msg, code) {
   if (code === "model_terms_required") return "Groq: Orpheus einmal freischalten – auf console.groq.com im Playground das Modell öffnen und die Nutzungsbedingungen bestätigen.";
   if (status === 401) return `${who}: Schlüssel ungültig.`;
   if (status === 402 || /credit|quota|insufficient/i.test(msg)) return `${who}: kein Guthaben für diese Stimme. Nimm eine Gratis-Stimme oder lade Guthaben auf.`;
-  if (status === 429) return v.model?.endsWith(":free") ? "OpenRouter: Gratis-Limit für heute erreicht (50 Anfragen). Morgen geht's wieder – oder zurück zur HD-Stimme." : `${who}: Limit kurz erreicht, gleich nochmal.`;
+  if (status === 429) return v.model?.endsWith(":free") ? "LIMIT: Gratis-Kontingent der Stimme für heute aufgebraucht (50 Anfragen)." : `${who}: Limit kurz erreicht, gleich nochmal.`;
   return `${who}-Stimme: Fehler ${status}${msg ? ` – ${msg.slice(0, 140)}` : ""}`;
 }
