@@ -152,6 +152,33 @@ body[data-state="listening"] .orb .o-glow { animation: halo 1.8s ease-in-out inf
 @keyframes ripple { 0% { transform: scale(.9); opacity: .8; } 100% { transform: scale(2.4); opacity: 0; } }
 @keyframes letter { from { opacity: 0; transform: translateY(14px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
 @keyframes splashOut { to { opacity: 0; visibility: hidden; transform: scale(1.04); } }
+/* Chat-Karten (E-Mail, Text, Code, Links, Termine, Timer) */
+.cards, .cards-live { display: flex; flex-direction: column; gap: 8px; align-self: stretch; }
+.card { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: var(--r-m); background: rgba(19,19,23,.86); border: 1px solid var(--line); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); animation: rise .3s cubic-bezier(.2,.8,.2,1); color: var(--ink); text-decoration: none; }
+.ctag { font: 600 11.5px var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--honey); }
+.crow { display: flex; gap: 10px; font-size: 15px; }
+.ck { color: var(--soft); min-width: 58px; }
+.cv { overflow-wrap: anywhere; }
+.strong { font-weight: 600; }
+.csub { color: var(--soft); font-size: 14px; }
+.cbody { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15.5px; line-height: 1.45; padding: 10px 12px; border-radius: var(--r-s); background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.06); max-height: 46svh; overflow-y: auto; }
+.cbar { display: flex; flex-wrap: wrap; gap: 8px; }
+.cbtn { font: 600 14px var(--font); padding: 9px 13px; border-radius: 999px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.06); color: var(--ink); text-decoration: none; cursor: pointer; }
+.cbtn.primary { background: var(--sun); color: var(--dark); border-color: transparent; }
+.cbtn.ok { background: var(--ok); color: #06210F; border-color: transparent; }
+.card.code { padding: 0; overflow: hidden; gap: 0; }
+.card.code .chead { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--line); }
+.card.code .cbtn { padding: 6px 11px; font-size: 13px; }
+.card.code pre { margin: 0; padding: 12px 14px; overflow-x: auto; font: 13px/1.5 ui-monospace, Menlo, monospace; color: #EDE9DF; max-height: 50svh; }
+.card.linkc { flex-direction: row; align-items: center; gap: 12px; padding: 12px 14px; }
+.card.linkc:active { transform: scale(.985); }
+.lico { width: 36px; height: 36px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--glow); color: var(--dark); font-weight: 700; font-size: 17px; }
+.lt { display: flex; flex-direction: column; min-width: 0; }
+.lt b { font-weight: 600; font-size: 15.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lt small { color: var(--soft); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card.timer .tleft { font: 700 34px/1 var(--display); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.card.timer.done { border-color: var(--sun); box-shadow: 0 0 24px rgba(255,210,31,.25); }
+
 /* Leo Cloud: eigener Bildschirm wie eine zweite App */
 .chip { font: 600 11px var(--font); letter-spacing: .02em; color: var(--dark); background: var(--glow); border-radius: 999px; padding: 3px 8px; margin-left: 2px; }
 .secondary { background: rgba(255,255,255,.07); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; font-weight: 600; }
