@@ -81,7 +81,9 @@ function cloudError(v, status, msg, code) {
   const who = API_NAMES[v.api];
   if (code === "model_terms_required") return "Groq: Orpheus einmal freischalten – auf console.groq.com im Playground das Modell öffnen und die Nutzungsbedingungen bestätigen.";
   if (status === 401) return `${who}: Schlüssel ungültig.`;
-  if (status === 402 || /credit|quota|insufficient/i.test(msg)) return `${who}: kein Guthaben für diese Stimme. Nimm eine Gratis-Stimme oder lade Guthaben auf.`;
+  // Gratis-Stimme leer (OpenRouter meldet das je nach Lage als 402 oder 429): App weicht dann auf eine kostenlose Stimme aus
+  if (v.model?.endsWith(":free") && (status === 402 || status === 429 || /credit|quota|insufficient|limit/i.test(msg))) return "LIMIT: Gratis-Kontingent der Stimme für heute aufgebraucht.";
+  if (status === 402 || /credit|quota|insufficient/i.test(msg)) return `${who}: kein Guthaben für diese Stimme.`;
   if (status === 429) return v.model?.endsWith(":free") ? "LIMIT: Gratis-Kontingent der Stimme für heute aufgebraucht (50 Anfragen)." : `${who}: Limit kurz erreicht, gleich nochmal.`;
   return `${who}-Stimme: Fehler ${status}${msg ? ` – ${msg.slice(0, 140)}` : ""}`;
 }

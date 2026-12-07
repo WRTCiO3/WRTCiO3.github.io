@@ -10,7 +10,7 @@ import { MEMORY_TOOLS, runMemoryTool, autoRecall, searchNotes, addNote, notesAsT
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 28;
+const APP_VERSION = 29;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -193,7 +193,23 @@ function systemPrompt() {
 // Seit v24 spricht Leo immer mit seiner festen Fish-Audio-Stimme (keine Auswahl mehr, kein 1-GB-Download).
 cfg.tts = "cloud"; cfg.cloud = "leo";
 // Gratis-Kontingent heute aufgebraucht? Dann bis morgen die eingebaute iPhone-Stimme als Notlösung.
-const cloudOutToday = () => store.get("voice.cloudOut") === new Date().toDateString();
+// OpenRouter setzt das Gratis-Kontingent um 0 Uhr UTC zurück (1 Uhr deutscher Winterzeit): bis dahin Ersatzstimme
+const cloudOutToday = () => { const v = store.get("voice.cloudOut"); return typeof v === "number" ? Date.now() < v : v === new Date().toDateString(); };
+const nextUtcMidnight = () => { const d = new Date(); d.setUTCHours(24, 0, 5, 0); return d.getTime(); };
+// Ersatzstimme ohne Kosten und ohne Limit: die HD-Stimme, wenn sie schon auf dem Handy liegt (im Hintergrund
+// starten, nichts sperren). Gibt true zurück, wenn es sie gibt.
+let backupStarting = null;
+function startBackupVoice() {
+  backupStarting ??= (async () => {
+    try {
+      if ((await zonosStatus()) !== "complete") { log("Ersatzstimme: HD-Stimme nicht auf dem Gerät – iPhone-Stimme"); return false; }
+      log("Ersatzstimme: starte HD-Stimme im Hintergrund");
+      getZonos().then(() => log("Ersatzstimme bereit (HD)")).catch((e) => log(`Ersatzstimme HD fehlgeschlagen: ${e.message}`));
+      return true;
+    } catch { return false; }
+  })();
+  return backupStarting;
+}
 // Gedächtnis: so viele letzte Nachrichten gehen mit (Einstellung). Wenige = schneller und sparsamer (Groq free: 8.000 Token/Minute).
 // ---------- Chats ----------
 // Mehrere Chats, gespeichert auf dem Gerät. Wird die App frisch gestartet (weggewischt und neu geöffnet),
@@ -568,9 +584,10 @@ class LocalSpeaker {
     catch (e) {
       if (this.synth !== cloudSynth || !/^LIMIT/.test(e.message)) throw e;
       // Kontingent leer: diese und alle weiteren Antworten heute mit der eingebauten iPhone-Stimme
-      store.set("voice.cloudOut", new Date().toDateString());
-      log("Gratis-Kontingent der Stimme aufgebraucht – Ersatzstimme bis morgen");
-      setStatus("Leos Stimme hat ihr Gratis-Kontingent für heute verbraucht – bis morgen spricht die iPhone-Stimme.", true);
+      store.set("voice.cloudOut", nextUtcMidnight());
+      log("Gratis-Kontingent der Stimme aufgebraucht – kostenlose Ersatzstimme bis morgen");
+      const hd = await startBackupVoice();
+      setStatus(hd ? "Leos Cloud-Stimme ist für heute leer – bis morgen spricht die kostenlose HD-Stimme auf deinem Handy." : "Leos Cloud-Stimme ist für heute leer – bis morgen spricht die iPhone-Stimme.", true);
       await new Promise((res) => { const u = new SpeechSynthesisUtterance(text); u.lang = "de-DE"; u.onend = u.onerror = res; speechSynthesis.speak(u); });
       return { audio: new Float32Array(Math.round(this.rate * 0.05)), rate: this.rate };
     }
@@ -1473,7 +1490,9 @@ async function conversation(text) {
     speaker =
       cfg.tts === "zonos" && (zonosReady || zonosPromise) ? new LocalSpeaker(ctrl.signal, zonosSynth) :
       cfg.tts === "cloud" && !cloudOutToday() ? new LocalSpeaker(ctrl.signal, cloudSynth) :
-      cfg.tts === "cloud" ? new BrowserSpeaker(ctrl.signal) :
+      // Kontingent leer: kostenlose Stimme auf dem Handy (HD, falls geladen), sonst die iPhone-Stimme
+      cfg.tts === "cloud" && zonosReady ? new LocalSpeaker(ctrl.signal, zonosSynth) :
+      cfg.tts === "cloud" ? (startBackupVoice(), new BrowserSpeaker(ctrl.signal)) :
       cfg.tts === "browser" ? new BrowserSpeaker(ctrl.signal) : new LocalSpeaker(ctrl.signal, phononSynth);
     const sp = speaker;
     let full = "", raw = "", consumed = 0, first = true, hold = "", searched = false, tagDone = false, cards = [];
@@ -2253,6 +2272,8 @@ function startZonos() {
   });
 }
 startZonos();
+// Cloud-Stimme heute schon leer? Dann die kostenlose HD-Stimme gleich im Hintergrund bereitmachen
+if (cfg.tts === "cloud" && cloudOutToday()) startBackupVoice();
 // Normal geschlossen (nicht abgestürzt)? Dann ist das kein Grund, die HD-Stimme abzuschalten.
 addEventListener("pagehide", () => { if (!zonosReady) store.set("voice.zonosLoading", null); });
 
