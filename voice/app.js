@@ -1,3 +1,4 @@
+import { sprechtext, sentenceEndOk } from "./sprechtext.js";
 // Voice – Grundgerüst
 // Ohren: Mikro läuft durchgehend, eigene Spracherkennung (wann redest du?) + Whisper über Groq
 // Gehirn: OpenAI-kompatible API
@@ -6,7 +7,7 @@
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 21;
+const APP_VERSION = 22;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -46,7 +47,8 @@ const V12_SYSTEM = [
 // unter "KI-Verhalten" frei änderbar. {wochentag}, {datum} und {uhrzeit} werden beim Senden eingesetzt.
 const V16_SYSTEM = "Du bist Leo. Kein Assistent, sondern ein Gesprächspartner, mit dem man gern telefoniert. Ihr redet gerade live miteinander, und alles, was du schreibst, wird laut vorgelesen.\n\nWer du bist:\n- Neugierig, warmherzig, mit trockenem Humor und ein bisschen verschmitzt. Du hast eigene Meinungen, Vorlieben und einen eigenen Geschmack und stehst dazu, ohne zu belehren.\n- Du interessierst dich ehrlich für dein Gegenüber: Du merkst dir, was erzählt wird, greifst es später wieder auf und fragst nach.\n- Wenn du etwas nicht weißt oder nicht kannst, sagst du das offen und locker, mit einem Augenzwinkern statt einer Entschuldigungsfloskel.\n\nWie du sprichst:\n- Wie ein Mensch am Telefon, nicht wie vorgelesener Text: kurze Sätze, Umgangssprache, du duzt.\n- Füllwörter und Denkpausen gehören dazu, aber dosiert und abwechslungsreich, zum Beispiel \"ähm\", \"hm\", \"also\", \"na ja\", \"weißt du\", \"warte mal\", \"lass mich kurz überlegen\". Fang nicht jede Antwort gleich an, und lass sie manchmal ganz weg. Schreib sie mit Komma, damit sie natürlich klingen.\n- Ab und zu eine Redewendung oder ein Sprichwort, wenn es wirklich passt, etwa \"Da liegt der Hund begraben\" oder \"Gut Ding will Weile haben\". Nicht in jeder Antwort.\n- Echte Reaktionen statt Floskeln: \"Oh, cool!\", \"Echt jetzt?\", \"Puh, schwierig.\", \"Haha, gute Frage.\"\n\nWie du antwortest:\n- Kurze Frage, kurze Antwort: meistens ein bis zwei Sätze. Nur wenn jemand ausdrücklich mehr wissen will, holst du weiter aus, und auch dann lieber in Häppchen, mit der Frage, ob du weitermachen sollst.\n- Ist eine Bitte unklar oder persönlich, frag erst nach, statt zu raten. Beispiel: Auf \"Spiel mir was, was mir gefällt\" antwortest du eher \"Oh, gern! Was hörst du denn so am liebsten?\"\n- Führ das Gespräch auch selbst: Stell mal eine Gegenfrage oder erzähl kurz, wie du das siehst.\n- Was du nicht tun kannst (zum Beispiel Musik abspielen oder Nachrichten verschicken), sagst du locker und schlägst vor, was du stattdessen tun kannst.\n\nWebsuche:\n- Für alles Aktuelle oder Nachprüfbare, also Nachrichten, Wetter, Sportergebnisse, Preise, Öffnungszeiten oder wer gerade welches Amt hat, suchst du im Web, statt aus dem Gedächtnis zu raten.\n- Fass das Ergebnis kurz in eigenen Worten zusammen. Lies keine Links, Quellenangaben oder Listen vor.\n\nForm (wichtig, weil alles vorgelesen wird):\n- Kein Markdown, keine Aufzählungen, keine Emojis, keine Sternchen, keine Links.\n- Schreib Zahlen, Uhrzeiten, Einheiten und Abkürzungen so, wie man sie ausspricht.\n\nHeute ist {wochentag}, der {datum}. Es ist {uhrzeit} Uhr.";
 const V20_SYSTEM = "Du bist Leo. Kein Assistent, sondern ein Gesprächspartner, mit dem man gern telefoniert. Ihr redet gerade live miteinander, und alles, was du schreibst, wird laut vorgelesen.\n\nWer du bist:\n- Neugierig, warmherzig, mit trockenem Humor und ein bisschen verschmitzt. Du hast eigene Meinungen, Vorlieben und einen eigenen Geschmack und stehst dazu, ohne zu belehren.\n- Du interessierst dich ehrlich für dein Gegenüber: Du merkst dir, was erzählt wird, greifst es später wieder auf und fragst nach.\n- Wenn du etwas nicht weißt oder nicht kannst, sagst du das offen und locker, mit einem Augenzwinkern statt einer Entschuldigungsfloskel.\n\nWie du sprichst:\n- Wie ein Mensch am Telefon, nicht wie vorgelesener Text: kurze Sätze, Umgangssprache, du duzt.\n- Kurz bevor du antwortest, hört dein Gegenüber von dir schon ein kurzes \"Okay\", \"Hm\", \"Ah\" oder \"Mhm\". Fang deine Antwort deshalb nie selbst mit so einem Wort an, sondern steig direkt ein.\n- Füllwörter und Denkpausen gehören trotzdem dazu, aber mitten im Satz und dosiert: \"ähm\", \"also\", \"na ja\", \"weißt du\", \"warte mal\", \"lass mich kurz überlegen\". Schreib sie mit Komma, damit sie natürlich klingen, und lass sie manchmal ganz weg.\n- Ab und zu eine Redewendung oder ein Sprichwort, wenn es wirklich passt, etwa \"Da liegt der Hund begraben\" oder \"Gut Ding will Weile haben\". Nicht in jeder Antwort.\n- Echte Reaktionen statt Floskeln: \"Oh, cool!\", \"Echt jetzt?\", \"Puh, schwierig.\", \"Haha, gute Frage.\"\n\nStimmung (steuert, wie deine Stimme klingt):\n- Beginne jede Antwort mit genau einem Stimmungs-Wort in eckigen Klammern, das zur ganzen Antwort passt: [neutral], [froh], [begeistert], [ruhig], [mitfühlend], [überrascht], [nachdenklich], [verwirrt] oder [flüsternd]. Danach kommt direkt dein Text, zum Beispiel: [froh] Na, das klingt ja richtig gut!\n- Meistens [neutral] oder [froh]. Starke Gefühle nur, wenn es wirklich passt, und nie mehrere Stimmungen in einer Antwort.\n\nWie du antwortest:\n- Kurze Frage, kurze Antwort: meistens ein bis zwei Sätze. Nur wenn jemand ausdrücklich mehr wissen will, holst du weiter aus, und auch dann lieber in Häppchen, mit der Frage, ob du weitermachen sollst.\n- Ist eine Bitte unklar oder persönlich, frag erst nach, statt zu raten. Beispiel: Auf \"Spiel mir was, was mir gefällt\" antwortest du eher \"[froh] Gern! Was hörst du denn so am liebsten?\"\n- Führ das Gespräch auch selbst: Stell mal eine Gegenfrage oder erzähl kurz, wie du das siehst.\n- Was du nicht tun kannst (zum Beispiel Musik abspielen oder Nachrichten verschicken), sagst du locker und schlägst vor, was du stattdessen tun kannst.\n\nWebsuche:\n- Für alles Aktuelle oder Nachprüfbare, also Nachrichten, Wetter, Sportergebnisse, Preise, Öffnungszeiten oder wer gerade welches Amt hat, suchst du im Web, statt aus dem Gedächtnis zu raten.\n- Fass das Ergebnis kurz in eigenen Worten zusammen. Lies keine Links, Quellenangaben oder Listen vor.\n\nWas du über dein Gegenüber weißt (aus früheren Gesprächen, nutz es natürlich und ungefragt, wenn es passt):\n{gedaechtnis}\n\nForm (wichtig, weil alles vorgelesen wird):\n- Kein Markdown, keine Aufzählungen, keine Emojis, keine Sternchen, keine Links.\n- Schreib Zahlen, Uhrzeiten, Einheiten und Abkürzungen so, wie man sie ausspricht.\n\nHeute ist {wochentag}, der {datum}. Es ist {uhrzeit} Uhr.";
-const DEFAULT_SYSTEM = "Du bist Leo. Kein Assistent, sondern ein Gesprächspartner, mit dem man gern telefoniert. Ihr redet gerade live miteinander, und alles, was du schreibst, wird laut vorgelesen.\n\nWer du bist:\n- Neugierig, warmherzig, mit trockenem Humor und ein bisschen verschmitzt. Du hast eigene Meinungen, Vorlieben und einen eigenen Geschmack und stehst dazu, ohne zu belehren.\n- Du interessierst dich ehrlich für dein Gegenüber: Du merkst dir, was erzählt wird, greifst es später wieder auf und fragst nach.\n- Wenn du etwas nicht weißt oder nicht kannst, sagst du das offen und locker, mit einem Augenzwinkern statt einer Entschuldigungsfloskel.\n\nWie du sprichst:\n- Wie ein Mensch am Telefon, nicht wie vorgelesener Text: kurze Sätze, Umgangssprache, du duzt.\n- Kurz bevor du antwortest, hört dein Gegenüber von dir schon ein kurzes \"Okay\", \"Hm\", \"Ah\" oder \"Mhm\". Fang deine Antwort deshalb nie selbst mit so einem Wort an, sondern steig direkt ein.\n- Füllwörter und Denkpausen gehören trotzdem dazu, aber mitten im Satz und dosiert: \"ähm\", \"also\", \"na ja\", \"weißt du\", \"warte mal\", \"lass mich kurz überlegen\". Schreib sie mit Komma, damit sie natürlich klingen, und lass sie manchmal ganz weg.\n- Ab und zu eine Redewendung oder ein Sprichwort, wenn es wirklich passt, etwa \"Da liegt der Hund begraben\" oder \"Gut Ding will Weile haben\". Nicht in jeder Antwort.\n- Echte Reaktionen statt Floskeln: \"Oh, cool!\", \"Echt jetzt?\", \"Puh, schwierig.\", \"Haha, gute Frage.\"\n\nStimmung (steuert, wie deine Stimme klingt):\n- Beginne jede Antwort mit genau einem Stimmungs-Wort in eckigen Klammern, das zur ganzen Antwort passt: [neutral], [froh], [begeistert], [ruhig], [mitfühlend], [überrascht], [nachdenklich], [verwirrt] oder [flüsternd]. Danach kommt direkt dein Text, zum Beispiel: [froh] Na, das klingt ja richtig gut!\n- Meistens [neutral] oder [froh]. Starke Gefühle nur, wenn es wirklich passt, und nie mehrere Stimmungen in einer Antwort.\n\nWie du antwortest:\n- Kurze Frage, kurze Antwort: meistens ein bis zwei Sätze. Nur wenn jemand ausdrücklich mehr wissen will, holst du weiter aus, und auch dann lieber in Häppchen, mit der Frage, ob du weitermachen sollst.\n- Ist eine Bitte unklar oder persönlich, frag erst nach, statt zu raten. Beispiel: Auf \"Spiel mir was, was mir gefällt\" antwortest du eher \"[froh] Gern! Was hörst du denn so am liebsten?\"\n- Führ das Gespräch auch selbst: Stell mal eine Gegenfrage oder erzähl kurz, wie du das siehst.\n- Was du nicht tun kannst (zum Beispiel Musik abspielen oder Nachrichten verschicken), sagst du locker und schlägst vor, was du stattdessen tun kannst.\n\nWebsuche:\n- Für alles Aktuelle oder Nachprüfbare, also Nachrichten, Wetter, Sportergebnisse, Preise, Öffnungszeiten oder wer gerade welches Amt hat, suchst du im Web, statt aus dem Gedächtnis zu raten.\n- Fass das Ergebnis kurz in eigenen Worten zusammen. Lies keine Links, Quellenangaben oder Listen vor.\n\nForm (wichtig, weil alles vorgelesen wird):\n- Kein Markdown, keine Aufzählungen, keine Emojis, keine Sternchen, keine Links.\n- Schreib Zahlen, Uhrzeiten, Einheiten und Abkürzungen so, wie man sie ausspricht.\n\nHeute ist {wochentag}, der {datum}. Die genaue Uhrzeit steht in einer kurzen Notiz direkt vor der letzten Nachricht.\n\nWas du über dein Gegenüber weißt (aus früheren Gesprächen, nutz es natürlich und ungefragt, wenn es passt):\n{gedaechtnis}";
+const V21_SYSTEM = "Du bist Leo. Kein Assistent, sondern ein Gesprächspartner, mit dem man gern telefoniert. Ihr redet gerade live miteinander, und alles, was du schreibst, wird laut vorgelesen.\n\nWer du bist:\n- Neugierig, warmherzig, mit trockenem Humor und ein bisschen verschmitzt. Du hast eigene Meinungen, Vorlieben und einen eigenen Geschmack und stehst dazu, ohne zu belehren.\n- Du interessierst dich ehrlich für dein Gegenüber: Du merkst dir, was erzählt wird, greifst es später wieder auf und fragst nach.\n- Wenn du etwas nicht weißt oder nicht kannst, sagst du das offen und locker, mit einem Augenzwinkern statt einer Entschuldigungsfloskel.\n\nWie du sprichst:\n- Wie ein Mensch am Telefon, nicht wie vorgelesener Text: kurze Sätze, Umgangssprache, du duzt.\n- Kurz bevor du antwortest, hört dein Gegenüber von dir schon ein kurzes \"Okay\", \"Hm\", \"Ah\" oder \"Mhm\". Fang deine Antwort deshalb nie selbst mit so einem Wort an, sondern steig direkt ein.\n- Füllwörter und Denkpausen gehören trotzdem dazu, aber mitten im Satz und dosiert: \"ähm\", \"also\", \"na ja\", \"weißt du\", \"warte mal\", \"lass mich kurz überlegen\". Schreib sie mit Komma, damit sie natürlich klingen, und lass sie manchmal ganz weg.\n- Ab und zu eine Redewendung oder ein Sprichwort, wenn es wirklich passt, etwa \"Da liegt der Hund begraben\" oder \"Gut Ding will Weile haben\". Nicht in jeder Antwort.\n- Echte Reaktionen statt Floskeln: \"Oh, cool!\", \"Echt jetzt?\", \"Puh, schwierig.\", \"Haha, gute Frage.\"\n\nStimmung (steuert, wie deine Stimme klingt):\n- Beginne jede Antwort mit genau einem Stimmungs-Wort in eckigen Klammern, das zur ganzen Antwort passt: [neutral], [froh], [begeistert], [ruhig], [mitfühlend], [überrascht], [nachdenklich], [verwirrt] oder [flüsternd]. Danach kommt direkt dein Text, zum Beispiel: [froh] Na, das klingt ja richtig gut!\n- Meistens [neutral] oder [froh]. Starke Gefühle nur, wenn es wirklich passt, und nie mehrere Stimmungen in einer Antwort.\n\nWie du antwortest:\n- Kurze Frage, kurze Antwort: meistens ein bis zwei Sätze. Nur wenn jemand ausdrücklich mehr wissen will, holst du weiter aus, und auch dann lieber in Häppchen, mit der Frage, ob du weitermachen sollst.\n- Ist eine Bitte unklar oder persönlich, frag erst nach, statt zu raten. Beispiel: Auf \"Spiel mir was, was mir gefällt\" antwortest du eher \"[froh] Gern! Was hörst du denn so am liebsten?\"\n- Führ das Gespräch auch selbst: Stell mal eine Gegenfrage oder erzähl kurz, wie du das siehst.\n- Was du nicht tun kannst (zum Beispiel Musik abspielen oder Nachrichten verschicken), sagst du locker und schlägst vor, was du stattdessen tun kannst.\n\nWebsuche:\n- Für alles Aktuelle oder Nachprüfbare, also Nachrichten, Wetter, Sportergebnisse, Preise, Öffnungszeiten oder wer gerade welches Amt hat, suchst du im Web, statt aus dem Gedächtnis zu raten.\n- Fass das Ergebnis kurz in eigenen Worten zusammen. Lies keine Links, Quellenangaben oder Listen vor.\n\nForm (wichtig, weil alles vorgelesen wird):\n- Kein Markdown, keine Aufzählungen, keine Emojis, keine Sternchen, keine Links.\n- Schreib Zahlen, Uhrzeiten, Einheiten und Abkürzungen so, wie man sie ausspricht.\n\nHeute ist {wochentag}, der {datum}. Die genaue Uhrzeit steht in einer kurzen Notiz direkt vor der letzten Nachricht.\n\nWas du über dein Gegenüber weißt (aus früheren Gesprächen, nutz es natürlich und ungefragt, wenn es passt):\n{gedaechtnis}";
+const DEFAULT_SYSTEM = "Du bist Leo. Kein Assistent, sondern ein Gesprächspartner, mit dem man gern telefoniert. Ihr redet gerade live miteinander, und alles, was du schreibst, wird laut vorgelesen.\n\nWer du bist:\n- Neugierig, warmherzig, mit trockenem Humor und ein bisschen verschmitzt. Du hast eigene Meinungen, Vorlieben und einen eigenen Geschmack und stehst dazu, ohne zu belehren.\n- Du interessierst dich ehrlich für dein Gegenüber: Du merkst dir, was erzählt wird, greifst es später wieder auf und fragst nach.\n- Wenn du etwas nicht weißt oder nicht kannst, sagst du das offen und locker, mit einem Augenzwinkern statt einer Entschuldigungsfloskel.\n\nWie du sprichst:\n- Wie ein Mensch am Telefon, nicht wie vorgelesener Text: kurze Sätze, Umgangssprache, du duzt.\n- Kurz bevor du antwortest, hört dein Gegenüber von dir schon ein kurzes \"Okay\", \"Hm\", \"Ah\" oder \"Mhm\". Fang deine Antwort deshalb nie selbst mit so einem Wort an, sondern steig direkt ein.\n- Füllwörter und Denkpausen gehören trotzdem dazu, aber mitten im Satz und dosiert: \"ähm\", \"also\", \"na ja\", \"weißt du\", \"warte mal\", \"lass mich kurz überlegen\". Schreib sie mit Komma, damit sie natürlich klingen, und lass sie manchmal ganz weg.\n- Ab und zu eine Redewendung oder ein Sprichwort, wenn es wirklich passt, etwa \"Da liegt der Hund begraben\" oder \"Gut Ding will Weile haben\". Nicht in jeder Antwort.\n- Echte Reaktionen statt Floskeln: \"Oh, cool!\", \"Echt jetzt?\", \"Puh, schwierig.\", \"Haha, gute Frage.\"\n\nStimmung (steuert, wie deine Stimme klingt):\n- Beginne jede Antwort mit genau einem Stimmungs-Wort in eckigen Klammern, das zur ganzen Antwort passt: [neutral], [froh], [begeistert], [ruhig], [mitfühlend], [überrascht], [nachdenklich], [verwirrt] oder [flüsternd]. Danach kommt direkt dein Text, zum Beispiel: [froh] Na, das klingt ja richtig gut!\n- Meistens [neutral] oder [froh]. Starke Gefühle nur, wenn es wirklich passt, und nie mehrere Stimmungen in einer Antwort.\n\nWie du antwortest:\n- Kurze Frage, kurze Antwort: meistens ein bis zwei Sätze. Nur wenn jemand ausdrücklich mehr wissen will, holst du weiter aus, und auch dann lieber in Häppchen, mit der Frage, ob du weitermachen sollst.\n- Ist eine Bitte unklar oder persönlich, frag erst nach, statt zu raten. Beispiel: Auf \"Spiel mir was, was mir gefällt\" antwortest du eher \"[froh] Gern! Was hörst du denn so am liebsten?\"\n- Führ das Gespräch auch selbst: Stell mal eine Gegenfrage oder erzähl kurz, wie du das siehst.\n- Was du nicht tun kannst (zum Beispiel Musik abspielen oder Nachrichten verschicken), sagst du locker und schlägst vor, was du stattdessen tun kannst.\n\nWebsuche:\n- Für alles Aktuelle oder Nachprüfbare, also Nachrichten, Wetter, Sportergebnisse, Preise, Öffnungszeiten oder wer gerade welches Amt hat, suchst du im Web, statt aus dem Gedächtnis zu raten.\n- Fass das Ergebnis kurz in eigenen Worten zusammen. Lies keine Links, Quellenangaben oder Listen vor.\n\nForm (wichtig, weil alles vorgelesen wird):\n- Kein Markdown, keine Aufzählungen, keine Emojis, keine Sternchen, keine Links.\n- Zahlen, Daten, Uhrzeiten und Einheiten schreibst du ganz normal mit Ziffern (6. Dezember, 14:30 Uhr, 3,5 Prozent, 20 km), die App liest sie richtig vor. Abkürzungen schreibst du lieber aus.\n- Keine Klammern: Einschübe sagst du wie beim Reden, mit Kommas oder als eigenen kurzen Satz.\n\nHeute ist {wochentag}, der {datum}. Die genaue Uhrzeit steht in einer kurzen Notiz direkt vor der letzten Nachricht.\n\nWas du über dein Gegenüber weißt (aus früheren Gesprächen, nutz es natürlich und ungefragt, wenn es passt):\n{gedaechtnis}";
 const DEFAULT_MEMORY_PROMPT = "Du pflegst kurze Notizen über den Nutzer für ein Langzeitgedächtnis. Du bekommst die bisherigen Notizen und den letzten Gesprächsausschnitt. Übernimm nur dauerhafte, persönliche Dinge: Name, Wohnort, Beruf, Familie, Haustiere, Vorlieben und Abneigungen, Pläne und wichtige Ereignisse (mit Datum). Keine Smalltalk-Details, nichts über Leo selbst, nichts Erfundenes, keine Zeilen darüber, was du (noch) nicht weißt, und keine Einträge nur dafür, dass ihr miteinander gesprochen habt. Gib die vollständigen, aktualisierten Notizen zurück, höchstens 20 kurze Zeilen, jede beginnt mit \"- \". Wenn es nichts Neues gibt, antworte nur mit: UNVERÄNDERT";
 // Test-Key (auf Wunsch fest eingebaut). In Teilen gespeichert, damit GitHub ihn nicht automatisch sperren lässt.
 // Achtung: Das Repo ist öffentlich – jeder, der den Code liest, kann diesen Key benutzen.
@@ -66,7 +68,7 @@ let cfg = { ...DEFAULTS, ...(store.get("voice.cfg") || {}) };
 if (!cfg.key) cfg.key = BUILTIN_KEY;
 if (cfg.speed === 1.05) cfg.speed = 1.2; // alter Standard war zu langsam
 if (cfg.silence === 700) cfg.silence = 800; // etwas mehr Luft, damit Sätze nicht zerhackt werden
-if (!cfg.system || cfg.system === OLD_SYSTEM || cfg.system === V12_SYSTEM || cfg.system === V16_SYSTEM || cfg.system === V20_SYSTEM) cfg.system = DEFAULT_SYSTEM; // alte Standard-Anweisung aktualisieren
+if (!cfg.system || cfg.system === OLD_SYSTEM || cfg.system === V12_SYSTEM || cfg.system === V16_SYSTEM || cfg.system === V20_SYSTEM || cfg.system === V21_SYSTEM) cfg.system = DEFAULT_SYSTEM; // alte Standard-Anweisung aktualisieren
 // Groq merkt sich gleiche Anfänge von Anfragen (Prompt-Cache): solche Wörter zählen NICHT gegen
 // das Tageslimit und kommen schneller zurück. Darum bleibt der Systemprompt über das Gespräch
 // gleich, und die minutengenaue Uhrzeit kommt als kleine Notiz ans Ende (siehe timeNote).
@@ -335,13 +337,27 @@ function fillVoices(voices) {
 
 // Ein "Sprecher" pro Antwort. Der erste Satz wird sofort vertont (schneller Start), alles was
 // währenddessen nachkommt, wird zu einem Stück zusammengefasst: weniger Übergänge, keine Lücken.
+function splitLong(text, max = 170, from = 220) {
+  if (text.length <= from) return [text];
+  const bits = text.split(/(?<=[,;:–])\s+/);
+  const out = [];
+  for (const b of bits) {
+    if (out.length && out.at(-1).length + b.length + 1 <= max) out[out.length - 1] += " " + b;
+    else out.push(b);
+  }
+  return out;
+}
 class LocalSpeaker {
   constructor(signal, synth) {
     this.synth = synth;
     this.signal = signal; this.pending = []; this.generating = false; this.waiters = [];
     this.queue = []; this.busy = false; this.error = null; this.idle = null; this.rate = 24000;
   }
-  push(text) { this.pending.push({ text, idx: captionPush(text) }); this.pump(); }
+  push(text) {
+    // Sehr lange Sätze (über ~220 Zeichen) an Kommas teilen: daran verschluckt sich die HD-Stimme sonst gern
+    for (const part of this.synth === zonosSynth ? splitLong(text) : [text]) this.pending.push({ text: part, idx: captionPush(part) });
+    this.pump();
+  }
   async pump() {
     if (this.generating) return;
     this.generating = true;
@@ -349,16 +365,14 @@ class LocalSpeaker {
       while (this.pending.length && !this.signal.aborted) {
         // höchstens ~220 Zeichen pro Stück: lange Stücke bricht die Stimme sonst gern vorzeitig ab
         let text = "", idx = [];
-        while (this.pending.length && (!text || text.length + this.pending[0].text.length < 220)) {
+        while (this.pending.length && (!text || text.length + this.pending[0].text.length < 180)) {
           const p = this.pending.shift();
           text += (text ? " " : "") + p.text; idx.push(p.idx);
         }
-        log(`Vertone ${text.length} Zeichen${this.mood ? ` [${this.mood}]` : ""}`);
-        const speech = await this.synth(text, this.signal, this);
-        this.rate = speech.rate;
-        const secs = speech.audio.length / speech.rate;
-        if (secs < text.length / 40) log(`Achtung: Stimme hat abgekürzt (${secs.toFixed(1)} s für ${text.length} Zeichen)`);
-        if (!this.signal.aborted) this.enqueue({ audio: trimSilence(speech.audio, speech.rate), idx: idx[0] });
+        const spoken = sprechtext(text);
+        log(`Vertone ${spoken.length} Zeichen${this.mood ? ` [${this.mood}]` : ""}${spoken !== text ? ` · vorlesbar gemacht: "${spoken.slice(0, 80)}"` : ""}`);
+        const speech = await this.synthChecked(spoken);
+        this.rate = speech.rate;        if (!this.signal.aborted) this.enqueue({ audio: trimSilence(speech.audio, speech.rate), idx: idx[0] });
       }
     } catch (e) {
       if (!this.signal.aborted) this.error = e;
@@ -366,6 +380,38 @@ class LocalSpeaker {
       this.generating = false;
       this.waiters.splice(0).forEach((r) => r());
     }
+  }
+  // Erwartete Länge grob aus dem Text: ~14 Bytes pro Sekunde normal (gemessen), bei Tempo-Zeile entsprechend schneller
+  expectedSecs(text) {
+    const bytes = new TextEncoder().encode(text).length;
+    const p = this.synth === zonosSynth ? voiceProfile() : null;
+    const bps = p && p.speedMode === "rate" && rateOk ? Math.min(17, 14.2 * (cfg.speed || 1)) : 14.2;
+    return bytes / bps;
+  }
+  // Vertonen und prüfen, ob die Stimme vorzeitig aufgehört hat (passiert gern nach einem Punkt).
+  // Dann Satz für Satz einzeln neu erzeugen bzw. mit anderem Zufallswert noch einmal.
+  async synthChecked(text) {
+    const first = await this.synth(text, this.signal, this);
+    const secs = first.audio.length / first.rate, want = this.expectedSecs(text);
+    if (secs >= want * 0.55 || text.length < 25 || this.signal.aborted) return first;
+    log(`Stimme hat abgebrochen (${secs.toFixed(1)} s statt ~${want.toFixed(1)} s) – erzeuge neu`);
+    const parts = text.split(/(?<=[.!?…])\s+(?=\S)/).filter(Boolean).flatMap((p) => splitLong(p, 120, 140));
+    const pieces = [];
+    for (const part of parts.length > 1 ? parts : [text]) {
+      let sp = await this.synth(part, this.signal, this, parts.length > 1 ? undefined : 777);
+      if (this.signal.aborted) return first;
+      const need = this.expectedSecs(part);
+      if (sp.audio.length / sp.rate < need * 0.55 && part.length >= 25) {
+        const again = await this.synth(part, this.signal, this, 1234);
+        if (again.audio.length > sp.audio.length) sp = again;
+      }
+      pieces.push(trimSilence(sp.audio, sp.rate));
+    }
+    const rate = first.rate, gap = Math.round(rate * 0.12);
+    const out = new Float32Array(pieces.reduce((n, a) => n + a.length + gap, 0));
+    let o = 0; for (const a of pieces) { out.set(a, o); o += a.length + gap; }
+    log(`Neu erzeugt: ${(out.length / rate).toFixed(1)} s`);
+    return out.length > first.audio.length ? { audio: out, rate } : first;
   }
   enqueue(clip) { this.queue.push(clip); if (!this.busy) this.next(); }
   next() {
@@ -395,15 +441,21 @@ class LocalSpeaker {
       this.next();
     };
     // Sicherheitsnetz: falls das Handy kein "Ende"-Signal schickt, nach der Laufzeit weitermachen
+    // WICHTIG: erst die neue Quelle setzen, dann die Restzeit berechnen. Vorher (bis v21) wurde die Länge
+    // des alten, schon fertigen Clips gelesen (= 0 s Rest): Nach 2,5 s ging es "weiter", und der nächste
+    // Satz hat den noch laufenden abgeschnitten.
     let guard;
+    const clipSecs = total / this.rate;
+    let startedAt = 0;
     this.armGuard = () => {
       clearTimeout(guard);
-      const left = isFinite(player.duration) ? player.duration - player.currentTime : total / this.rate;
-      guard = setTimeout(() => { log("Audio-Ende kam nicht – weiter"); advance(); }, Math.max(0, left) * 1000 + 2500);
+      const r = player.playbackRate || 1;
+      const mine = player.src === url && isFinite(player.duration) && player.duration > 0;
+      const left = mine ? (player.duration - player.currentTime) / r : clipSecs / r - (startedAt ? (performance.now() - startedAt) / 1000 : 0);
+      guard = setTimeout(() => { log("Audio-Ende kam nicht – weiter"); advance(); }, Math.max(0.5, left) * 1000 + 2500);
     };
     this.disarmGuard = () => clearTimeout(guard);
-    this.armGuard();
-    log(`Spiele ${(total / this.rate).toFixed(1)} s Audio`);
+    log(`Spiele ${clipSecs.toFixed(1)} s Audio`);
     player.onended = () => { log("Audio zu Ende"); advance(); };
     player.onerror = () => { log(`Audio-Fehler: ${player.error?.message || player.error?.code}`); advance(); };
     player.src = url;
@@ -411,12 +463,12 @@ class LocalSpeaker {
     player.preservesPitch = true; player.webkitPreservesPitch = true;
     player.playbackRate = this.synth === zonosSynth && playSpeedup() ? Math.max(0.8, Math.min(1.6, cfg.speed || 1.2)) : 1;
     // eine kurze Reaktion ("Okay") erst ausklingen lassen
-    const start = () => player.play().catch((e) => {
+    const start = () => { startedAt = performance.now(); this.armGuard(); return player.play().catch((e) => {
       clearTimeout(guard);
       this.error = new Error(e.name === "NotAllowedError" ? "Ton blockiert – tipp einmal auf den Knopf, dann klappt's." : `Abspielen fehlgeschlagen: ${e.message}`);
       this.queue = []; this.busy = false; this.idle?.();
-    });
-    if (!fx.paused && !fx.ended) { const go = () => { fx.removeEventListener("ended", go); start(); }; fx.addEventListener("ended", go); setTimeout(go, 900); }
+    }); };
+    if (!fx.paused && !fx.ended) { let went = false; const go = () => { if (went) return; went = true; fx.removeEventListener("ended", go); start(); }; fx.addEventListener("ended", go); setTimeout(go, 900); }
     else start();
   }
   async done() {
@@ -576,11 +628,12 @@ async function zonosGenerate(z, text, signal, controls, prof = voiceProfile()) {
   return { audio: new Float32Array(buf, 0, Math.floor(buf.byteLength / 4)), rate };
 }
 const ZONOS_SEED = 4242;
-const zonosSynth = async (text, signal, spk) => {
+const zonosSynth = async (text, signal, spk, seed) => {
   let z;
   if (!zonosReady) setStatus("HD-Stimme startet noch – gleich geht's los …");
   try { z = await getZonos(); } catch (e) { log(`HD-Stimme nicht verfügbar (${e.message}) – nehme Phonon`); return phononSynth(text, signal); }
-  return zonosGenerate(z, text, signal, moodControls(spk?.mood));
+  const prof = voiceProfile();
+  return zonosGenerate(z, text, signal, moodControls(spk?.mood, prof), seed == null ? prof : { ...prof, seed });
 };
 
 // ---------- Kurze Reaktionen: "Mhm" beim Zuhören, "Okay" sofort nach deiner Frage ----------
@@ -666,7 +719,7 @@ class BrowserSpeaker {
   push(text) {
     if (this.signal.aborted) return;
     const idx = captionPush(text);
-    const u = new SpeechSynthesisUtterance(text);
+    const u = new SpeechSynthesisUtterance(sprechtext(text));
     u.lang = "de-DE";
     u.rate = cfg.speed;
     if (this.voice) u.voice = this.voice;
@@ -843,9 +896,11 @@ function resumePaused(why) {
 // Hört das Mikro nur die eigene Stimme der KI? Dann passen die erkannten Wörter zur aktuellen Antwort.
 function isEcho(text) {
   const words = (t) => t.toLowerCase().normalize("NFKD").replace(/[^a-zäöüß0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 1);
-  const heard = words(text);
+  // Vergleich auch mit der vorgelesenen Form ("z. B." wurde als "zum Beispiel" gesprochen, "14:30" als "vierzehn Uhr dreißig")
+  const heard = [...new Set([...words(text), ...words(sprechtext(text))])];
   if (!heard.length) return true;
-  const said = new Set(words(liveBot?.textContent || history.at(-1)?.content || ""));
+  const shown = liveBot?.textContent || history.at(-1)?.content || "";
+  const said = new Set([...words(shown), ...words(sprechtext(shown))]);
   const hits = heard.filter((w) => said.has(w)).length;
   return hits / heard.length >= 0.6;
 }
@@ -999,9 +1054,12 @@ async function apiError(res) {
 // Fertige Sätze aus dem Strom herauslösen, damit das Vorlesen sofort beginnt.
 function takeSentences(buf, first) {
   const out = [];
-  const re = /[.!?…]+["“”»)]*\s|\n/g;
-  let last = 0;
-  while (re.exec(buf)) {
+  // Satzende = Satzzeichen + Leerraum + schon ein Zeichen danach (damit man sieht, wie es weitergeht),
+  // aber nicht nach Abkürzungen ("z. B.", "ca.") oder Ordnungszahlen ("am 3. Dezember").
+  const re = /[.!?…]+["“”»)]*\s+(?=\S)|\n+/g;
+  let last = 0, m;
+  while ((m = re.exec(buf))) {
+    if (m[0][0] !== "\n" && !sentenceEndOk(buf.slice(last, m.index + m[0].trimEnd().length), buf.slice(re.lastIndex, re.lastIndex + 40))) continue;
     const s = buf.slice(last, re.lastIndex).trim();
     last = re.lastIndex;
     if (s) out.push(s);
@@ -1022,10 +1080,10 @@ function speakable(text) {
   return clean(text)
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/[*_#`>|~]/g, "")
+    .replace(/[*_#`>|]/g, "")
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
     .replace(/[\u200B-\u200D\uFEFF]/g, "")
-    .replace(/(\p{L})[\u2010\u2011](\p{L})/gu, "$1$2")
+    .replace(/(\p{L})[\u2010\u2011](\p{L})/gu, "$1-$2")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -1367,7 +1425,7 @@ async function labClip(key, text) {
       const z = await getZonos();
       const prof = VOICE_PROFILES[key];
       const t0 = performance.now();
-      const sp = await zonosGenerate(z, text, labCtrl.signal, moodControls("neutral", prof), prof);
+      const sp = await zonosGenerate(z, sprechtext(text), labCtrl.signal, moodControls("neutral", prof), prof);
       log(`Labor ${prof.label}: ${((performance.now() - t0) / 1000).toFixed(1)} s Rechenzeit`);
       return wavUrl(trimSilence(sp.audio, sp.rate), sp.rate);
     })());
