@@ -8,7 +8,7 @@ import { CLOUD_VOICES, cloudVoice, cloudSpeak, API_NAMES } from "./cloud.js";
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 24;
+const APP_VERSION = 25;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];

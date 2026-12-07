@@ -14,7 +14,7 @@ const PUBLIC_BASE = /^(localhost|127\.|192\.168\.)/.test(location.hostname) ? "h
 
 // Leos feste Stimme: Fish Audio S3 Pro mit einer festen Stimme aus der Fish-Bibliothek (ohne feste Stimme
 // würfelt Fish pro Satz neu – dann springt es zwischen Frau und Mann).
-export const LEO_VOICE_ID = "1999bad54ed943fa985ab21113285f1c";
+export const LEO_VOICE_ID = "e891954162584409bce5cf43aebd1726"; // "Bao DE2" aus der Fish-Bibliothek (vom Nutzer gewählt)
 export const CLOUD_VOICES = [
   { id: "leo", group: "Leo", label: "Leo", note: "Fish Audio S3 Pro, feste Stimme", api: "openrouter", model: "fish-audio/s3-pro:free", voice: LEO_VOICE_ID, lang: "de", max: 1000 },
   // OpenRouter, gratis (Gratis-Konto: zusammen 50 Anfragen pro Tag)
