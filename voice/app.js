@@ -10,7 +10,7 @@ import { MEMORY_TOOLS, runMemoryTool, autoRecall, searchNotes, addNote, notesAsT
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 29;
+const APP_VERSION = 30;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -198,11 +198,12 @@ const cloudOutToday = () => { const v = store.get("voice.cloudOut"); return type
 const nextUtcMidnight = () => { const d = new Date(); d.setUTCHours(24, 0, 5, 0); return d.getTime(); };
 // Ersatzstimme ohne Kosten und ohne Limit: die HD-Stimme, wenn sie schon auf dem Handy liegt (im Hintergrund
 // starten, nichts sperren). Gibt true zurück, wenn es sie gibt.
-let backupStarting = null;
+let backupStarting = null, backupHD = null;
 function startBackupVoice() {
   backupStarting ??= (async () => {
     try {
-      if ((await zonosStatus()) !== "complete") { log("Ersatzstimme: HD-Stimme nicht auf dem Gerät – iPhone-Stimme"); return false; }
+      if ((await zonosStatus()) !== "complete") { log("Ersatzstimme: HD-Stimme nicht auf dem Gerät – iPhone-Stimme"); return (backupHD = false); }
+      backupHD = true;
       log("Ersatzstimme: starte HD-Stimme im Hintergrund");
       getZonos().then(() => log("Ersatzstimme bereit (HD)")).catch((e) => log(`Ersatzstimme HD fehlgeschlagen: ${e.message}`));
       return true;
@@ -588,7 +589,9 @@ class LocalSpeaker {
       log("Gratis-Kontingent der Stimme aufgebraucht – kostenlose Ersatzstimme bis morgen");
       const hd = await startBackupVoice();
       setStatus(hd ? "Leos Cloud-Stimme ist für heute leer – bis morgen spricht die kostenlose HD-Stimme auf deinem Handy." : "Leos Cloud-Stimme ist für heute leer – bis morgen spricht die iPhone-Stimme.", true);
-      await new Promise((res) => { const u = new SpeechSynthesisUtterance(text); u.lang = "de-DE"; u.onend = u.onerror = res; speechSynthesis.speak(u); });
+      // HD-Stimme liefert echtes Audio über denselben Weg (die iPhone-Sprachausgabe würde auf dem iPhone das Mikro abwürgen)
+      if (hd) return zonosSynth(text.replace(/\[[^\]]*\]\s*/g, ""), this.signal, this);
+      await new Promise((res) => { const u = new SpeechSynthesisUtterance(text.replace(/\[[^\]]*\]\s*/g, "")); u.lang = "de-DE"; u.onend = u.onerror = res; speechSynthesis.speak(u); });
       return { audio: new Float32Array(Math.round(this.rate * 0.05)), rate: this.rate };
     }
     // Dumpfer "Walkie-Talkie"-Klang? (kaum Höhen: Verhältnis der Differenz-Energie sehr klein) → anderer Zufallswert
@@ -797,7 +800,7 @@ const VOICE_PROFILES = {
   alt: { label: "Alte Einstellung (bis v19)", temp: 0.6, speedMode: "steer", controls: { "delivery.conversational": 1.5 }, note: "Zum Vergleich: flacher und tiefer" },
 };
 const DEFAULT_PROFILE = "natuerlich";
-let controlsOk = true, laciOk = true, rateOk = true, condOk = true;
+let controlsOk = true, laciOk = true, rateOk = true, condOk = true, hdFailures = 0;
 // Muss die App das Tempo beim Abspielen machen? (Profil will es so, oder das Modell kann es gerade nicht)
 function playSpeedup() { const p = voiceProfile(); return p.speedMode === "play" || (p.speedMode === "rate" && !rateOk) || (p.speedMode === "steer" && !controlsOk); }
 function voiceProfile() { return VOICE_PROFILES[cfg.vprofile] || VOICE_PROFILES[DEFAULT_PROFILE]; }
@@ -835,7 +838,23 @@ async function zonosGenerate(z, text, signal, controls, prof = voiceProfile()) {
     body: JSON.stringify(body),
     signal,
   });
-  if (!res.ok && (body.controls || body.laci || body.condition_values)) {
+  // 5xx = die Stimme selbst ist gestolpert (z. B. Grafikchip nach einer Unterbrechung weg): neu starten statt Funktionen abzuschalten
+  if (res.status >= 500) {
+    hdFailures++;
+    log(`HD-Stimme gestolpert (${res.status}, ${hdFailures}×)`);
+    // Die Engine lässt sich nur durch Neuladen der Seite neu starten: einmal pro 10 Minuten, wenn gerade nichts läuft
+    if (hdFailures >= 2) {
+      let last = 0; try { last = +sessionStorage.getItem("voice.hdReload") || 0; } catch {}
+      if (Date.now() - last > 600e3) {
+        try { sessionStorage.setItem("voice.hdReload", String(Date.now())); sessionStorage.setItem("voice.started", "1"); } catch {}
+        log("HD-Stimme hängt – lade die App neu");
+        setStatus("Die Handy-Stimme hängt – ich starte kurz neu …", true);
+        setTimeout(() => location.reload(), 1200);
+      }
+    }
+    throw new Error(`HD-Stimme: Fehler ${res.status}`);
+  }
+  if (!res.ok && [400, 404, 409, 422].includes(res.status) && (body.controls || body.laci || body.condition_values)) {
     let why = ""; try { why = JSON.stringify(await res.json()).slice(0, 160); } catch {}
     if (body.condition_values && condOk) { condOk = false; log(`Klang-Zeilen abgelehnt (${res.status} ${why}) – ohne weiter`); }
     else if (body.condition_values) { rateOk = false; log(`Sprechtempo-Zeile abgelehnt (${res.status} ${why}) – Tempo beim Abspielen`); }
@@ -862,6 +881,8 @@ function cloudKeys() {
   return { openrouter: cfg.orKey, openai: cfg.oaiKey, groq: cfg.provider === "groq" && cfg.key ? cfg.key : BUILTIN_KEY };
 }
 const cloudSynth = async (text, signal, spk) => {
+  // Kontingent heute leer und HD-Stimme auf dem Handy: direkt die (kostenlose) HD-Stimme nehmen
+  if (cloudOutToday() && await startBackupVoice()) return zonosSynth(text.replace(/\[[^\]]*\]\s*/g, ""), signal, spk);
   const v = cloudVoice(cfg.cloud);
   const t0 = performance.now();
   const buf = await cloudSpeak(v, text, { keys: cloudKeys(), mood: spk?.mood, speed: cfg.speed, signal });
@@ -1251,6 +1272,8 @@ async function transcribe(audio, rate, model = cfg.stt || "whisper-large-v3", pr
   let peak = 0;
   for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i]));
   if (!pre && peak > 0.001 && peak < 0.5) { const g = Math.min(8, 0.8 / peak); for (let i = 0; i < out.length; i++) out[i] *= g; }
+  // Diagnose (ohne Inhalt): wie lang, wie laut, wie stark angehoben – hilft bei schlechter Erkennung
+  if (!pre) { let sq = 0; for (let k = 0; k < out.length; k++) sq += out[k] * out[k]; log(`Aufnahme: ${(out.length / 16000).toFixed(1)} s, Spitze ${peak.toFixed(3)}, Mittel ${Math.sqrt(sq / Math.max(1, out.length)).toFixed(4)}, Modell ${model}`); }
   const fd = new FormData();
   fd.append("file", wavBlob(out, 16000), "speech.wav");
   fd.append("model", model);
@@ -1489,10 +1512,10 @@ async function conversation(text) {
     showBot("");
     speaker =
       cfg.tts === "zonos" && (zonosReady || zonosPromise) ? new LocalSpeaker(ctrl.signal, zonosSynth) :
-      cfg.tts === "cloud" && !cloudOutToday() ? new LocalSpeaker(ctrl.signal, cloudSynth) :
-      // Kontingent leer: kostenlose Stimme auf dem Handy (HD, falls geladen), sonst die iPhone-Stimme
-      cfg.tts === "cloud" && zonosReady ? new LocalSpeaker(ctrl.signal, zonosSynth) :
-      cfg.tts === "cloud" ? (startBackupVoice(), new BrowserSpeaker(ctrl.signal)) :
+      // Cloud-Stimme; ist ihr Kontingent leer, leitet cloudSynth selbst auf die HD-Stimme um.
+      // Nur wenn es gar keine HD-Stimme auf dem Gerät gibt: iPhone-Stimme.
+      cfg.tts === "cloud" && (!cloudOutToday() || backupHD !== false) ? new LocalSpeaker(ctrl.signal, cloudSynth) :
+      cfg.tts === "cloud" ? new BrowserSpeaker(ctrl.signal) :
       cfg.tts === "browser" ? new BrowserSpeaker(ctrl.signal) : new LocalSpeaker(ctrl.signal, phononSynth);
     const sp = speaker;
     let full = "", raw = "", consumed = 0, first = true, hold = "", searched = false, tagDone = false, cards = [];
