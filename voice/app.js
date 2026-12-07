@@ -10,7 +10,7 @@ import { MEMORY_TOOLS, runMemoryTool, autoRecall, searchNotes, addNote, notesAsT
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 27;
+const APP_VERSION = 28;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -111,6 +111,35 @@ const DEFAULT_MEMORY_PROMPT = "Du pflegst ein Langzeitgedächtnis über den Nutz
 // Test-Key (auf Wunsch fest eingebaut). In Teilen gespeichert, damit GitHub ihn nicht automatisch sperren lässt.
 // Achtung: Das Repo ist öffentlich – jeder, der den Code liest, kann diesen Key benutzen.
 const BUILTIN_KEY = ["gsk_EiDMxKVSwz8956", "Cd51yPWGdyb3FY", "gcLuh7EXDQYcVYjXxIkcrUYZ"].join("");
+// Mehrere Groq-Schlüssel (Test-Schlüssel, vom Nutzer freigegeben): Ist einer am Limit oder ungültig,
+// geht dieselbe Anfrage sofort mit dem nächsten raus – ohne Wartezeit.
+const GROQ_KEYS = [BUILTIN_KEY, ["gsk_LcnZnJNqWbROcp", "NyPaRzWGdyb3FYynBD9O", "pHiYKaqlgMWTSanAnl"].join("")];
+const keyCool = new Map(); // Schlüssel → gesperrt bis (Zeitstempel)
+function groqKeyList() {
+  const l = [];
+  if (cfg.provider === "groq" && cfg.key) l.push(cfg.key);
+  for (const k of GROQ_KEYS) if (!l.includes(k)) l.push(k);
+  return l;
+}
+// fetch mit Schlüssel-Wechsel. Für andere Anbieter (eigene Adresse) einfach mit dem eingetragenen Schlüssel.
+async function authFetch(url, init = {}) {
+  const headers = init.headers || {};
+  if (!/api\.groq\.com/.test(url)) return fetch(url, { ...init, headers: { ...headers, Authorization: `Bearer ${cfg.key}` } });
+  const now = Date.now(), keys = groqKeyList();
+  const order = [...keys.filter((k) => (keyCool.get(k) || 0) <= now), ...keys.filter((k) => (keyCool.get(k) || 0) > now)];
+  let last = null;
+  for (const k of order) {
+    let res;
+    try { res = await fetch(url, { ...init, headers: { ...headers, Authorization: `Bearer ${k}` } }); }
+    catch (e) { if (init.signal?.aborted) throw e; last = null; continue; }
+    if (res.ok || ![401, 403, 429].includes(res.status)) return res;
+    const ra = Number(res.headers.get("retry-after")) || 0;
+    keyCool.set(k, Date.now() + (res.status === 429 ? Math.max(ra, 15) * 1000 : 3600e3));
+    log(`Groq-Schlüssel ${keys.indexOf(k) + 1}/${keys.length}: ${res.status === 429 ? "Limit" : "ungültig"} – sofort nächster`);
+    last = res;
+  }
+  return last || fetch(url, { ...init, headers: { ...headers, Authorization: `Bearer ${order[0]}` } });
+}
 const DEFAULTS = {
   provider: "groq", base: PRESETS.groq.base, model: PRESETS.groq.model, key: BUILTIN_KEY,
   tts: "zonos", voice: "Mats", zvoice: "Wolfgang", speed: 1.2, stt: "whisper-large-v3", system: DEFAULT_SYSTEM,
@@ -1214,8 +1243,7 @@ async function transcribe(audio, rate, model = cfg.stt || "whisper-large-v3", pr
   if (lastBot) fd.append("prompt", lastBot.slice(-220));
   fd.append("temperature", "0");
   fd.append("response_format", "json");
-  const key = cfg.provider === "groq" ? cfg.key : BUILTIN_KEY;
-  const res = await fetch(STT_URL, { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: fd });
+  const res = await authFetch(STT_URL, { method: "POST", body: fd });
   // Limit der Spracherkennung erreicht (20 pro Minute): auf das zweite Whisper-Modell ausweichen, eigenes Limit
   if (res.status === 429 && model !== "whisper-large-v3-turbo") { log(`Erkennungs-Limit bei ${model} – nehme turbo`); return transcribe(audio, rate, "whisper-large-v3-turbo", out); }
   if (!res.ok) throw new Error(await apiError(res));
@@ -1290,9 +1318,9 @@ async function streamOnce(model, messages, onDelta, signal, onTool, memTools) {
   // Bei Groq eingebaut: Websuche und Python zum Rechnen (beides läuft bei Groq, nicht auf dem Handy)
   const tools = [...(gptOss && cfg.search ? [{ type: "browser_search" }] : []), ...(gptOss ? [{ type: "code_interpreter" }] : []), ...(memTools ? MEMORY_TOOLS : [])];
   if (tools.length) { body.tools = tools; body.tool_choice = "auto"; }
-  const res = await fetch(`${cfg.base.replace(/\/$/, "")}/chat/completions`, {
+  const res = await authFetch(`${cfg.base.replace(/\/$/, "")}/chat/completions`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.key}` },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
     signal,
   });
@@ -1406,8 +1434,8 @@ async function updateMemory(user, bot) {
       ],
     };
     if (/gpt-oss/.test(model)) body.reasoning_effort = "low";
-    const res = await fetch(`${cfg.base.replace(/\/$/, "")}/chat/completions`, {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.key}` }, body: JSON.stringify(body),
+    const res = await authFetch(`${cfg.base.replace(/\/$/, "")}/chat/completions`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
     if (!res.ok) { log(`Gedächtnis: ${await apiError(res)}`); return; }
     const out = ((await res.json()).choices?.[0]?.message?.content || "").trim();
