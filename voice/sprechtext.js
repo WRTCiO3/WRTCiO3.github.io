@@ -238,7 +238,7 @@ export function sprechtext(input) {
   // Bereiche "5-10", "10–12 Uhr" → "bis"
   t = t.replace(/(\d)\s?[–—-]\s?(\d)/g, "$1 bis $2");
   // Minus: "-5 Grad"
-  t = t.replace(/(^|[\s(])[−-](\d)/g, "$1minus $2");
+  t = t.replace(/(^|[\s(:\/])[−–—-](\d)/g, "$1minus $2");
   // Geld: "3,50 €", "3,50 Euro", "€ 5", "5$", "$5"
   t = t.replace(/(\d+),(\d{2})\s?(?:€|Euro|EUR)/g, (m, a, c) => `${zahl(+a)} Euro${+c ? " " + zahl(+c) : ""}`);
   t = t.replace(/(\d+)\s?(?:€|EUR\b)/g, "$1 Euro").replace(/€\s?(\d+)/g, "$1 Euro");

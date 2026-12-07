@@ -40,6 +40,7 @@ export const API_NAMES = { openrouter: "OpenRouter", groq: "Groq", openai: "Open
 const EN_TAG = { froh: "cheerful", begeistert: "excited", ruhig: "warm", mitfühlend: "warm", überrascht: "surprised", nachdenklich: "thoughtful", verwirrt: "confused", flüsternd: "whisper" };
 const DE_HOW = { froh: "fröhlich", begeistert: "begeistert und lebhaft", ruhig: "ruhig und entspannt", mitfühlend: "warm und mitfühlend", überrascht: "überrascht", nachdenklich: "nachdenklich, mit kleinen Denkpausen", verwirrt: "etwas verwirrt", flüsternd: "flüsternd" };
 
+const FISH_MOOD = { neutral: "[relaxed, conversational]", froh: "[happy]", begeistert: "[excited]", ruhig: "[calm]", mitfühlend: "[sympathetic]", überrascht: "[surprised]", nachdenklich: "[thoughtful]", verwirrt: "[confused]", flüsternd: "[whispering]" };
 export async function cloudSpeak(v, text, { keys, mood, speed = 1, signal }) {
   let url, key, body;
   if (v.api === "openrouter") {
@@ -51,6 +52,8 @@ export async function cloudSpeak(v, text, { keys, mood, speed = 1, signal }) {
       { type: "input_audio", input_audio: { url: new URL(REFS[v.ref], PUBLIC_BASE).href } },
       { type: "text", text: REF_TEXT },
     ];
+    // Fish Audio versteht Regieanweisungen in eckigen Klammern am Satzanfang: Stimmung → Tonfall
+    if (/^fish-audio\//.test(v.model) && FISH_MOOD[mood]) body.input = `${FISH_MOOD[mood]} ${text}`;
     if (v.instruct) body.instructions = `Sprich natürliches, lockeres Deutsch wie ein guter Freund am Telefon${DE_HOW[mood] ? `, ${DE_HOW[mood]}` : ""}.`;
   } else if (v.api === "groq") {
     url = "https://api.groq.com/openai/v1/audio/speech";
