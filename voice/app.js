@@ -1,4 +1,5 @@
 import { sprechtext, sentenceEndOk } from "./sprechtext.js";
+import { CLOUD_VOICES, cloudVoice, cloudSpeak, API_NAMES } from "./cloud.js";
 // Voice – Grundgerüst
 // Ohren: Mikro läuft durchgehend, eigene Spracherkennung (wann redest du?) + Whisper über Groq
 // Gehirn: OpenAI-kompatible API
@@ -7,7 +8,7 @@ import { sprechtext, sentenceEndOk } from "./sprechtext.js";
 const $ = (s) => document.querySelector(s);
 
 // Versionsnummer: wird bei jedem Update um eins erhöht (oben rechts sichtbar).
-const APP_VERSION = 22;
+const APP_VERSION = 23;
 
 // Protokoll zur Fehlersuche: oben rechts auf die Versionsnummer tippen.
 const logLines = [];
@@ -15,13 +16,65 @@ function log(msg) {
   const t = new Date().toLocaleTimeString("de-DE");
   logLines.push(`${t}  ${msg}`);
   if (logLines.length > 60) logLines.shift();
+  diagPush(msg);
   const el = document.querySelector("#debug");
   if (el && !el.hidden) el.textContent = logLines.join("\n");
   const ll = document.querySelector("#ldLog");
   if (ll && !ll.hidden) ll.textContent = logLines.slice(-20).join("\n");
 }
-window.addEventListener("error", (e) => log(`Fehler: ${e.message}`));
+window.addEventListener("error", (e) => log(`Fehler: ${e.message} (${(e.filename || "").split("/").pop()}:${e.lineno || "?"})`));
 window.addEventListener("unhandledrejection", (e) => log(`Fehler: ${e.reason?.message || e.reason}`));
+
+// ---------- Fern-Protokoll (Diagnose) ----------
+// Technische Abläufe und Fehler aller Geräte landen gesammelt an einer Stelle (ntfy.sh, Kanal unten), damit
+// Probleme ohne Nachfragen sichtbar sind. Gesendet werden NUR technische Zeilen: Gesprochenes, Antworten,
+// Suchbegriffe und Schlüssel werden vorher entfernt. Abschaltbar in den Einstellungen ("Diagnose").
+// Hinweis: Der Kanal steht im öffentlichen Code – wer ihn kennt, kann mitlesen. Darum nie Inhalte schicken.
+const DIAG_URL = "https://ntfy.sh/leo-diag-emnjyowthhigmwixot65s0";
+const diag = { buf: [], timer: 0, sent: 0, id: (() => { try { let i = localStorage.getItem("voice.id"); if (!i) { i = Math.random().toString(36).slice(2, 8); localStorage.setItem("voice.id", i); } return i; } catch { return "?"; } })() };
+function diagRedact(m) {
+  return String(m)
+    .replace(/"[^"]*"/g, (q) => `"…${q.length - 2} Zeichen…"`)
+    .replace(/^(Websuche|Gedächtnis-Fehler):.*/, "$1: (ausgeblendet)")
+    .replace(/\b(gsk|sk-or-v1|sk-proj|sk)-?[A-Za-z0-9_-]{12,}/g, "[Schlüssel]");
+}
+function diagOn() { try { return cfg.telemetry !== false; } catch { return true; } }
+function diagPush(msg) {
+  try { diag; } catch { return; }
+  if (!diagOn()) return;
+  const now = new Date();
+  diag.buf.push(`${now.toLocaleTimeString("de-DE")}.${String(now.getMilliseconds()).padStart(3, "0")} ${diagRedact(msg)}`);
+  if (diag.buf.length > 300) diag.buf.shift();
+  const urgent = /Fehler|fehlgeschlagen|abgelehnt|abgestürzt|verloren|nicht verfügbar|Achtung|Error/i.test(msg);
+  if (urgent || !diag.timer) { clearTimeout(diag.timer); diag.timer = setTimeout(diagFlush, urgent ? 3000 : 30000); }
+}
+function diagHead() {
+  const ua = navigator.userAgent;
+  const os = (ua.match(/iPhone OS ([\d_]+)/) || ua.match(/Android [\d.]+/) || ua.match(/Mac OS X [\d_]+/) || ["?"])[0].replace(/_/g, ".");
+  let mode = "?"; try { mode = cfg.tts === "cloud" ? `cloud:${cfg.cloud}` : cfg.tts; } catch {}
+  const pwa = matchMedia("(display-mode: standalone)").matches || navigator.standalone ? "Homescreen" : "Browser";
+  return `v${typeof APP_VERSION === "number" ? APP_VERSION : "?"} · Gerät ${diag.id} · ${os} · ${pwa} · ${mode}`;
+}
+function diagFlush(beacon) {
+  diag.timer = 0;
+  if (!diag.buf.length || !diagOn()) return;
+  const head = diagHead();
+  // ntfy nimmt bis ~4 KB pro Nachricht: in Stücke teilen
+  const parts = [];
+  let cur = head;
+  for (const l of diag.buf.splice(0)) {
+    if ((cur + l).length > 3500) { parts.push(cur); cur = `${head} (Forts.)`; }
+    cur += "\n" + l;
+  }
+  parts.push(cur);
+  for (const body of parts.slice(0, 5)) {
+    diag.sent++;
+    if (beacon && navigator.sendBeacon) navigator.sendBeacon(DIAG_URL, body);
+    else fetch(DIAG_URL, { method: "POST", body, keepalive: true }).catch(() => {});
+  }
+}
+addEventListener("pagehide", () => diagFlush(true));
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") diagFlush(true); });
 
 // ---------- Einstellungen ----------
 const PRESETS = {
@@ -82,13 +135,19 @@ function systemPrompt() {
     .replaceAll("{wochentag}", now.toLocaleDateString("de-DE", { weekday: "long" }))
     .replaceAll("{datum}", now.toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" }))
     .replaceAll("{uhrzeit}", now.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }))
-    .replaceAll("{gedaechtnis}", (store.get("voice.memory") || "").trim() || "Noch nichts – ihr lernt euch gerade erst kennen.");
+    .replaceAll("{gedaechtnis}", (store.get("voice.memory") || "").trim() || "Noch nichts – ihr lernt euch gerade erst kennen.")
+    + (cfg.tts === "cloud" && cloudVoice(cfg.cloud).lang === "en"
+      ? "\n\nWichtig: Deine Stimme kann in diesem Modus nur Englisch. Antworte deshalb immer auf Englisch, egal in welcher Sprache du angesprochen wirst. Das Stimmungs-Wort am Anfang bleibt wie gewohnt." : "");
 }
 // Key per Link übernehmen: …/voice/#key=gsk_… – wird gespeichert und sofort aus der Adresse entfernt.
+// Genauso für die Cloud-Stimmen: #or=sk-or-…&oai=sk-… (Schlüssel landen nur im Speicher dieses Geräts)
 {
-  const m = location.hash.match(/key=([^&]+)/);
-  if (m) {
-    cfg.key = decodeURIComponent(m[1]).trim();
+  const get = (k) => (location.hash.match(new RegExp(`[#&]${k}=([^&]+)`)) || [])[1];
+  const key = get("key"), or = get("or"), oai = get("oai");
+  if (key || or || oai) {
+    if (key) cfg.key = decodeURIComponent(key).trim();
+    if (or) cfg.orKey = decodeURIComponent(or).trim();
+    if (oai) cfg.oaiKey = decodeURIComponent(oai).trim();
     store.set("voice.cfg", cfg);
     window.history.replaceState(null, "", location.pathname + location.search);
   }
@@ -226,8 +285,11 @@ function renderMeta() {
   const voice =
     cfg.tts === "zonos" && zonosReady ? `Wolfgang HD`.replace("Wolfgang", cfg.zvoice) :
     cfg.tts === "zonos" ? `HD-Stimme startet${zonosPct ? ` (${zonosPct})` : ""} …` :
+    cfg.tts === "cloud" ? `Cloud · ${cloudVoice(cfg.cloud).label}` :
     cfg.tts === "phonon" ? `Phonon · ${cfg.voice}${voiceBackend ? ` (${voiceBackend})` : ""}` : "Browser-Stimme";
   ui.meta.textContent = `${voice}${cfg.search ? " · Websuche an" : ""}`;
+  const chip = document.getElementById("modeChip");
+  if (chip) { chip.hidden = cfg.tts !== "cloud"; chip.textContent = "Cloud"; chip.title = voice; }
 }
 
 // ---------- Nebel-Animation ----------
@@ -337,6 +399,13 @@ function fillVoices(voices) {
 
 // Ein "Sprecher" pro Antwort. Der erste Satz wird sofort vertont (schneller Start), alles was
 // währenddessen nachkommt, wird zu einem Stück zusammengefasst: weniger Übergänge, keine Lücken.
+// Anteil hoher Frequenzen (Energie der ersten Differenz / Energie): Breitband-Sprache ≈ 0,08–0,2, Telefon-Klang < 0,05
+function brightness(a) {
+  let e = 0, d = 0;
+  for (let i = 1; i < a.length; i++) { e += a[i] * a[i]; const q = a[i] - a[i - 1]; d += q * q; }
+  return e > 0 ? d / e : 1;
+}
+let narrowCheck = true, narrowMiss = 0;
 function splitLong(text, max = 170, from = 220) {
   if (text.length <= from) return [text];
   const bits = text.split(/(?<=[,;:–])\s+/);
@@ -355,7 +424,9 @@ class LocalSpeaker {
   }
   push(text) {
     // Sehr lange Sätze (über ~220 Zeichen) an Kommas teilen: daran verschluckt sich die HD-Stimme sonst gern
-    for (const part of this.synth === zonosSynth ? splitLong(text) : [text]) this.pending.push({ text: part, idx: captionPush(part) });
+    const cv = this.synth === cloudSynth ? cloudVoice(cfg.cloud) : null;
+    const parts = this.synth === zonosSynth ? splitLong(text) : cv ? splitLong(text, cv.max - 20, cv.max) : [text];
+    for (const part of parts) this.pending.push({ text: part, idx: captionPush(part) });
     this.pump();
   }
   async pump() {
@@ -365,11 +436,13 @@ class LocalSpeaker {
       while (this.pending.length && !this.signal.aborted) {
         // höchstens ~220 Zeichen pro Stück: lange Stücke bricht die Stimme sonst gern vorzeitig ab
         let text = "", idx = [];
-        while (this.pending.length && (!text || text.length + this.pending[0].text.length < 180)) {
+        // Cloud: größere Stücke (weniger Anfragen – das Gratis-Kontingent zählt Anfragen)
+        const cap = this.synth === cloudSynth ? cloudVoice(cfg.cloud).max : 180;
+        while (this.pending.length && (!text || text.length + this.pending[0].text.length < cap)) {
           const p = this.pending.shift();
           text += (text ? " " : "") + p.text; idx.push(p.idx);
         }
-        const spoken = sprechtext(text);
+        const spoken = this.synth === cloudSynth && cloudVoice(cfg.cloud).lang !== "de" ? text : sprechtext(text);
         log(`Vertone ${spoken.length} Zeichen${this.mood ? ` [${this.mood}]` : ""}${spoken !== text ? ` · vorlesbar gemacht: "${spoken.slice(0, 80)}"` : ""}`);
         const speech = await this.synthChecked(spoken);
         this.rate = speech.rate;        if (!this.signal.aborted) this.enqueue({ audio: trimSilence(speech.audio, speech.rate), idx: idx[0] });
@@ -385,15 +458,27 @@ class LocalSpeaker {
   expectedSecs(text) {
     const bytes = new TextEncoder().encode(text).length;
     const p = this.synth === zonosSynth ? voiceProfile() : null;
-    const bps = p && p.speedMode === "rate" && rateOk ? Math.min(17, 14.2 * (cfg.speed || 1)) : 14.2;
+    const bps = p && p.speedMode === "rate" && rateOk ? Math.min(17, 14.2 * (1 + ((cfg.speed || 1) - 1) * 0.6)) * 1.15 : 14.2;
     return bytes / bps;
   }
   // Vertonen und prüfen, ob die Stimme vorzeitig aufgehört hat (passiert gern nach einem Punkt).
   // Dann Satz für Satz einzeln neu erzeugen bzw. mit anderem Zufallswert noch einmal.
   async synthChecked(text) {
-    const first = await this.synth(text, this.signal, this);
+    let first = await this.synth(text, this.signal, this);
+    // Dumpfer "Walkie-Talkie"-Klang? (kaum Höhen: Verhältnis der Differenz-Energie sehr klein) → anderer Zufallswert
+    if (this.synth === zonosSynth && narrowCheck && !this.signal.aborted && first.audio.length > first.rate * 0.6) {
+      const r1 = brightness(first.audio);
+      if (r1 < 0.05) {
+        const again = await this.synth(text, this.signal, this, 999);
+        const r2 = brightness(again.audio);
+        log(`Dumpfer Klang erkannt (${r1.toFixed(3)}) – neu erzeugt (${r2.toFixed(3)})`);
+        if (r2 > r1 && again.audio.length > first.audio.length * 0.7) first = again;
+        narrowMiss = r2 < 0.05 ? narrowMiss + 1 : 0;
+        if (narrowMiss >= 3) { narrowCheck = false; log("Diese Stimme klingt von Natur aus dumpf – Prüfung aus"); }
+      }
+    }
     const secs = first.audio.length / first.rate, want = this.expectedSecs(text);
-    if (secs >= want * 0.55 || text.length < 25 || this.signal.aborted) return first;
+    if (this.synth !== zonosSynth || secs >= want * 0.55 || text.length < 25 || this.signal.aborted) return first;
     log(`Stimme hat abgebrochen (${secs.toFixed(1)} s statt ~${want.toFixed(1)} s) – erzeuge neu`);
     const parts = text.split(/(?<=[.!?…])\s+(?=\S)/).filter(Boolean).flatMap((p) => splitLong(p, 120, 140));
     const pieces = [];
@@ -407,7 +492,7 @@ class LocalSpeaker {
       }
       pieces.push(trimSilence(sp.audio, sp.rate));
     }
-    const rate = first.rate, gap = Math.round(rate * 0.12);
+    const rate = first.rate, gap = Math.round(rate * 0.22);
     const out = new Float32Array(pieces.reduce((n, a) => n + a.length + gap, 0));
     let o = 0; for (const a of pieces) { out.set(a, o); o += a.length + gap; }
     log(`Neu erzeugt: ${(out.length / rate).toFixed(1)} s`);
@@ -418,7 +503,7 @@ class LocalSpeaker {
     if (!this.queue.length) { this.busy = false; this.idle?.(); return; }
     // alles, was schon fertig ist, an einem Stück abspielen
     const clips = this.queue.splice(0);
-    const gap = Math.round(this.rate * 0.08);
+    const gap = Math.round(this.rate * 0.22); // kleine Atempause zwischen Sätzen (sonst klingt alles wie an einer Schnur)
     const total = clips.reduce((n, c) => n + c.audio.length, 0) + gap * (clips.length - 1);
     const audio = new Float32Array(total);
     const segs = [];
@@ -472,7 +557,8 @@ class LocalSpeaker {
     else start();
   }
   async done() {
-    while ((this.generating || this.pending.length) && !this.signal.aborted) {
+    // (nach einem Fehler nicht ewig auf weitere Stücke warten)
+    while ((this.generating || this.pending.length) && !this.signal.aborted && !this.error) {
       await new Promise((r) => { this.waiters.push(r); this.signal.addEventListener("abort", r, { once: true }); });
     }
     if (this.busy) await new Promise((r) => { this.idle = r; this.signal.addEventListener("abort", r, { once: true }); });
@@ -585,7 +671,7 @@ const VOICE_PROFILES = {
   alt: { label: "Alte Einstellung (bis v19)", temp: 0.6, speedMode: "steer", controls: { "delivery.conversational": 1.5 }, note: "Zum Vergleich: flacher und tiefer" },
 };
 const DEFAULT_PROFILE = "natuerlich";
-let controlsOk = true, laciOk = true, rateOk = true;
+let controlsOk = true, laciOk = true, rateOk = true, condOk = true;
 // Muss die App das Tempo beim Abspielen machen? (Profil will es so, oder das Modell kann es gerade nicht)
 function playSpeedup() { const p = voiceProfile(); return p.speedMode === "play" || (p.speedMode === "rate" && !rateOk) || (p.speedMode === "steer" && !controlsOk); }
 function voiceProfile() { return VOICE_PROFILES[cfg.vprofile] || VOICE_PROFILES[DEFAULT_PROFILE]; }
@@ -606,8 +692,16 @@ async function zonosGenerate(z, text, signal, controls, prof = voiceProfile()) {
   if (prof.laci && laciOk) body.laci = true; // Schutz gegen verschluckte/erfundene Wörter und abgeschnittene Sätze
   // Tempo über die Sprechtempo-Zeile des Modells (Bytes pro Sekunde, normal ≈ 14). Über 17 wird es
   // laut Messung monoton und verschluckt Wörter, darum gedeckelt.
+  // Bedingungs-Zeilen des Modells:
+  // - fmax (obere Frequenz): ohne Angabe würfelt das Modell die Tonqualität mit aus – manchmal kommt dann ein
+  //   dumpfer "Walkie-Talkie"-Satz heraus. Fest auf Breitband (≈16,5 kHz) und gleiche Lautstärke.
+  // - speaking_rate (Bytes pro Sekunde, normal ≈ 14): die Zeile schießt etwas über (17 ergab gemessen 1,32×)
+  //   und macht ab ~17 monoton, darum sanft umgerechnet und gedeckelt.
+  const cond = {};
   const sp = cfg.speed || 1;
-  if (prof.speedMode === "rate" && rateOk && Math.abs(sp - 1) > 0.02) body.condition_values = { speaking_rate: Math.max(10, Math.min(17, 14.2 * sp)) };
+  if (prof.speedMode === "rate" && rateOk && Math.abs(sp - 1) > 0.02) cond.speaking_rate = Math.max(10, Math.min(17, 14.2 * (1 + (sp - 1) * 0.6)));
+  if (condOk) { cond.fmax = 16500; cond.loudness = -20; }
+  if (Object.keys(cond).length) body.condition_values = cond;
   if (controls && controlsOk) body.controls = controls;
   const res = await z.localFetch("/v2/generate", {
     method: "POST",
@@ -617,7 +711,8 @@ async function zonosGenerate(z, text, signal, controls, prof = voiceProfile()) {
   });
   if (!res.ok && (body.controls || body.laci || body.condition_values)) {
     let why = ""; try { why = JSON.stringify(await res.json()).slice(0, 160); } catch {}
-    if (body.condition_values) { rateOk = false; log(`Sprechtempo-Zeile abgelehnt (${res.status} ${why}) – Tempo beim Abspielen`); }
+    if (body.condition_values && condOk) { condOk = false; log(`Klang-Zeilen abgelehnt (${res.status} ${why}) – ohne weiter`); }
+    else if (body.condition_values) { rateOk = false; log(`Sprechtempo-Zeile abgelehnt (${res.status} ${why}) – Tempo beim Abspielen`); }
     else if (body.laci) { laciOk = false; log(`Satz-Schutz abgelehnt (${res.status} ${why}) – ohne weiter`); }
     else { controlsOk = false; log(`Stimmungs-Steuerung abgelehnt (${res.status} ${why}) – ohne weiter`); }
     return zonosGenerate(z, text, signal, controlsOk ? controls : null, prof);
@@ -634,6 +729,21 @@ const zonosSynth = async (text, signal, spk, seed) => {
   try { z = await getZonos(); } catch (e) { log(`HD-Stimme nicht verfügbar (${e.message}) – nehme Phonon`); return phononSynth(text, signal); }
   const prof = voiceProfile();
   return zonosGenerate(z, text, signal, moodControls(spk?.mood, prof), seed == null ? prof : { ...prof, seed });
+};
+
+// ---------- Cloud-Stimme ----------
+function cloudKeys() {
+  return { openrouter: cfg.orKey, openai: cfg.oaiKey, groq: cfg.provider === "groq" && cfg.key ? cfg.key : BUILTIN_KEY };
+}
+const cloudSynth = async (text, signal, spk) => {
+  const v = cloudVoice(cfg.cloud);
+  const t0 = performance.now();
+  const buf = await cloudSpeak(v, text, { keys: cloudKeys(), mood: spk?.mood, speed: cfg.speed, signal });
+  // mp3/wav → Rohdaten (das kann jedes iPhone selbst dekodieren)
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const ab = await new OAC(1, 44100, 44100).decodeAudioData(buf);
+  log(`Cloud-Stimme: ${((performance.now() - t0) / 1000).toFixed(1)} s für ${(ab.duration).toFixed(1)} s Audio`);
+  return { audio: ab.getChannelData(0), rate: ab.sampleRate };
 };
 
 // ---------- Kurze Reaktionen: "Mhm" beim Zuhören, "Okay" sofort nach deiner Frage ----------
@@ -748,6 +858,27 @@ const PHANTOM = /^(untertitel|vielen dank|danke fürs zuschauen|tschüss|bis zum
 let speechSeq = 0;
 let carry = ""; // angefangener Gedanke, falls du nach einer kurzen Pause weiterredest
 
+// Wie "periodisch" ist ein Stück Ton (0 = Rauschen, 1 = reiner Ton)? Stimme hat einen Grundton von etwa
+// 75–400 Hz; Rascheln und Klopfen haben keinen. Normierte Autokorrelation auf grob heruntergetaktetem Signal.
+function periodicity(x, rate) {
+  const step = Math.max(1, Math.round(rate / 16000));
+  const n = Math.floor(x.length / step);
+  const y = new Float32Array(n);
+  let mean = 0;
+  for (let i = 0; i < n; i++) { y[i] = x[i * step]; mean += y[i]; }
+  mean /= n;
+  const sq = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) { y[i] -= mean; sq[i + 1] = sq[i] + y[i] * y[i]; }
+  const r = rate / step, lo = Math.floor(r / 400), hi = Math.min(n >> 1, Math.ceil(r / 75));
+  let best = 0;
+  for (let lag = lo; lag <= hi; lag++) {
+    let c = 0;
+    for (let i = 0; i + lag < n; i++) c += y[i] * y[i + lag];
+    const e1 = sq[n - lag], e2 = sq[n] - sq[lag];
+    if (e1 > 0 && e2 > 0) { const v = c / Math.sqrt(e1 * e2); if (v > best) best = v; }
+  }
+  return best;
+}
 async function startMic() {
   // AudioContext direkt im Tippen anlegen (iPhone), dann Mikro anfragen
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -778,51 +909,67 @@ async function startMic() {
   const rate = ctx.sampleRate;
   const frameMs = (2048 / rate) * 1000;
   const PRE = Math.ceil(300 / frameMs); // 0,3 s vor dem Sprechbeginn mitnehmen
-  let noise = 0.004, talking = false, voiced = 0, silent = 0, chunks = [], pre = [];
+  let noise = 0.004, talking = false, voiced = 0, perRun = 0, silent = 0, chunks = [], pre = [], voiceMs = 0;
   let talkStart = 0, lastBc = 0, bcUntil = 0, bcInPause = false;
   function onFrame(x) {
     let sum = 0;
     for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
     const rms = Math.sqrt(sum / x.length);
     // Stummgeschaltet oder im Stimm-Labor (dort spielen Hörproben): nichts aufnehmen
-    if (micMuted || document.getElementById("labDlg").open) { micLevel = 0; talking = false; voiced = 0; chunks = []; return; }
+    if (micMuted || document.getElementById("labDlg").open) { micLevel = 0; talking = false; voiced = 0; perRun = 0; chunks = []; return; }
     micLevel = Math.min(1, rms * 18);
     // Während die KI spricht, höhere Schwelle (damit sie sich nicht selbst unterbricht)
-    const loud = state === "speaking" || !!paused;
+    const loud = state === "speaking";
     const th = Math.max(loud ? 0.035 : 0.012, noise * (loud ? 4 : 2.5));
+    // Klingt der Ton nach Stimme (Grundton 75–400 Hz)? Rascheln, Klopfen, Wind, Tastatur sind nicht periodisch.
+    const isVoice = rms > th && periodicity(x, rate) > 0.45;
     const frame = x;
     if (!talking) {
       if (rms < th) noise = noise * 0.97 + rms * 0.03;
       pre.push(frame);
       if (pre.length > PRE) pre.shift();
       voiced = rms > th ? voiced + 1 : 0;
-      if (voiced * frameMs >= (loud ? 250 : 120)) {
-        talking = true; silent = 0; chunks = pre.splice(0);
+      perRun = rms > th ? perRun + (isVoice ? 1 : 0) : 0;
+      // Start nur, wenn genug davon nach Stimme klingt (während Leo redet: deutlich mehr)
+      if (voiced * frameMs >= (loud ? 250 : 120) && perRun * frameMs >= (loud ? 170 : 60)) {
+        talking = true; silent = 0; chunks = pre.splice(0); voiceMs = perRun * frameMs;
         talkStart = performance.now(); bcInPause = false;
         onSpeechStart();
       }
     } else {
       chunks.push(frame);
+      if (isVoice) voiceMs += frameMs;
       const now = performance.now();
+      // Leo redet/denkt noch: sobald genug Stimme da ist, schon mal erkennen lassen, ob es Wörter sind
+      if (barge && !barge.busy && !barge.done && voiceMs >= barge.nextAt) {
+        const n = chunks.reduce((k, c) => k + c.length, 0), part = new Float32Array(n);
+        let o = 0; for (const c of chunks) { part.set(c, o); o += c.length; }
+        probeBarge(part, rate);
+      }
       // Während Leo "mhm" sagt, zählt die Pause weder weiter noch von vorn (sein Echo soll nichts auslösen)
       if (now < bcUntil) return;
       if (rms > th * 0.8) { silent = 0; bcInPause = false; } else silent++;
       // Rückmeldung beim Zuhören: erzählst du länger und machst eine kleine Pause, sagt Leo kurz "mhm"
-      if (cfg.backchannel && !bcInPause && !paused && state === "listening" && silent * frameMs >= 380 &&
+      if (cfg.backchannel && !bcInPause && !barge && state === "listening" && silent * frameMs >= 380 &&
           now - talkStart > 3500 && now - lastBc > 6000 && silent * frameMs < (cfg.silence || 700) - 120) {
         const d = playFx("bc");
         if (d) { bcUntil = now + d * 1000 + 150; lastBc = now; bcInPause = true; }
       }
       const dur = chunks.length * frameMs;
       if (silent * frameMs >= (cfg.silence || 700) || dur > 30000) {
-        talking = false; voiced = 0;
+        talking = false; voiced = 0; perRun = 0;
         const n = chunks.reduce((k, c) => k + c.length, 0);
         const audio = new Float32Array(n);
         let o = 0;
         for (const c of chunks) { audio.set(c, o); o += c.length; }
         chunks = [];
-        if (dur - silent * frameMs > 250) onSpeechEnd(audio, rate);
-        else { log("Geräusch zu kurz – ignoriert"); if (!resumePaused("Geräusch zu kurz") && state === "listening") setState("listening"); }
+        // Kaum Stimme drin (Rascheln, Klopfen): gar nicht erst zur Erkennung schicken
+        if (voiceMs >= 200 && dur - silent * frameMs > 250) onSpeechEnd(audio, rate);
+        else {
+          log(`Nur Geräusch (${Math.round(voiceMs)} ms Stimme) – ignoriert`);
+          const b = barge; barge = null;
+          if (!b && state === "listening") setState("listening");
+        }
       }
     }
   }
@@ -857,7 +1004,7 @@ function setMuted(on) {
   b.setAttribute("aria-pressed", String(on));
   ui.muteLbl.textContent = on ? "Stumm an" : "Stumm";
   log(on ? "Mikro stumm" : "Mikro wieder offen");
-  if (on && paused) resumePaused("Mikro stumm geschaltet");
+  if (on) try { barge = null; } catch {}
   if (state === "listening") setState("listening");
 }
 $("#mute").addEventListener("click", () => setMuted(!micMuted));
@@ -871,27 +1018,40 @@ function stopMic() {
   log("Mikro aus");
 }
 
-let paused = null; // Sprecher, der angehalten wurde, weil du (vielleicht) dazwischenredest
+// Dazwischenreden: Leo redet weiter, bis wirklich WÖRTER erkannt sind. Geräusche (Rascheln, Klopfen,
+// Husten) oder das Echo seiner eigenen Stimme halten ihn nicht mehr an.
+let barge = null; // { busy, done, nextAt } solange geprüft wird, ob du redest, während Leo spricht/denkt
+const STOP_WORDS = /^(stopp?|halt|warte|moment|nein|leo|hey|ey|ok|okay|ja|danke|tschüss|stimmt|genau)$/;
+function realWords(text) {
+  if (!text || PHANTOM.test(text) || isEcho(text)) return false;
+  const w = text.toLowerCase().replace(/[^a-zäöüß ]/g, " ").split(/\s+/).filter((x) => x.length > 1);
+  return w.length >= 2 || (w.length === 1 && STOP_WORDS.test(w[0]));
+}
 function onSpeechStart() {
   speechSeq++;
-  log("Du sprichst …");
-  if (state === "speaking" && speaker?.pause?.()) {
-    paused = speaker;
-    log("KI angehalten – prüfe, ob du wirklich redest");
+  if ((state === "speaking" || state === "thinking") && turnCtrl) {
+    barge = { busy: false, done: false, nextAt: 550 };
+    log("Da ist Stimme im Mikro – Leo macht weiter, ich prüfe auf Wörter");
     return;
   }
-  if (state === "thinking" && turnCtrl && !paused) {
-    log("Unterbreche die KI");
-    interrupt();
-  }
+  log("Du sprichst …");
   setState("listening", "Ich höre …");
 }
-function resumePaused(why) {
-  if (!paused) return false;
-  log(`Weiter – ${why}`);
-  if (paused === speaker) { paused.resume(); setState("speaking"); }
-  paused = null;
-  return true;
+// Während du noch redest: ein Stück schon erkennen lassen. Nur bei echten Wörtern (nicht Leos Echo) unterbrechen.
+function probeBarge(audio, rate) {
+  const b = barge;
+  b.busy = true;
+  transcribe(audio, rate, "whisper-large-v3-turbo").then((text) => {
+    if (barge !== b || b.done) return;
+    log(`Zwischenprüfung: "${text}"`);
+    if (realWords(text)) {
+      b.done = true;
+      log("Echte Wörter – Leo hört auf und hört zu");
+      interrupt();
+      timing = { heard: performance.now() };
+      setState("listening", "Ich höre …");
+    }
+  }).catch((e) => log(`Zwischenprüfung fehlgeschlagen: ${e.message}`)).finally(() => { b.busy = false; b.nextAt += 900; });
 }
 // Hört das Mikro nur die eigene Stimme der KI? Dann passen die erkannten Wörter zur aktuellen Antwort.
 function isEcho(text) {
@@ -907,16 +1067,17 @@ function isEcho(text) {
 
 async function onSpeechEnd(audio, rate) {
   const seq = speechSeq;
-  const wasPaused = !!paused;
-  if (!wasPaused) { timing = { heard: performance.now() }; setState("thinking", "Verstehe …"); }
+  const b = barge;
+  barge = null;
+  // Leo hat die ganze Zeit weitergeredet bzw. weitergedacht (noch keine Wörter bestätigt)?
+  const checking = !!b && !b.done && !!turnCtrl && (state === "speaking" || state === "thinking");
+  if (!checking) { if (!b?.done) timing = { heard: performance.now() }; setState("thinking", "Verstehe …"); }
   try {
     const text = await transcribe(audio, rate);
     log(`Erkannt: "${text}"`);
-    if (wasPaused) {
-      const real = text && !PHANTOM.test(text) && !isEcho(text);
-      if (!real) { resumePaused(text ? "war nur das Echo der KI" : "war nur ein Geräusch"); return; }
-      log("Du redest wirklich – unterbreche die KI");
-      paused = null;
+    if (checking) {
+      if (!realWords(text)) { log(text ? "War nur das Echo/ein Geräusch – Leo macht weiter" : "War nur ein Geräusch – Leo macht weiter"); return; }
+      log("Du redest wirklich – Leo hört auf");
       interrupt();
       timing = { heard: performance.now() };
     }
@@ -931,7 +1092,7 @@ async function onSpeechEnd(audio, rate) {
     conversation(full);
   } catch (err) {
     log(`Whisper-Fehler: ${err.message}`);
-    if (resumePaused("Erkennung fehlgeschlagen")) return;
+    if (checking) return; // Leo redet einfach weiter
     setState(mic ? "listening" : "idle");
     setStatus(err.message, true);
   }
@@ -1142,6 +1303,7 @@ async function conversation(text) {
     showBot("");
     speaker =
       cfg.tts === "zonos" && (zonosReady || zonosPromise) ? new LocalSpeaker(ctrl.signal, zonosSynth) :
+      cfg.tts === "cloud" ? new LocalSpeaker(ctrl.signal, cloudSynth) :
       cfg.tts === "browser" ? new BrowserSpeaker(ctrl.signal) : new LocalSpeaker(ctrl.signal, phononSynth);
     const sp = speaker;
     let full = "", raw = "", consumed = 0, first = true, hold = "", searched = false, tagDone = false;
@@ -1170,7 +1332,7 @@ async function conversation(text) {
       full = raw;
       showBot(clean(full));
       // HD-Stimme bekommt nur ganze Sätze: halbe Sätze betont sie falsch (Satzmelodie fehlt)
-      const { out, rest } = takeSentences(full.slice(consumed), first && cfg.tts !== "zonos");
+      const { out, rest } = takeSentences(full.slice(consumed), first && cfg.tts !== "zonos" && cfg.tts !== "cloud");
       consumed = full.length - rest.length;
       for (const s of out) { const t = speakable(s); if (t) say(t); }
       captionTail(speakable([hold, rest].filter(Boolean).join(" ")));
@@ -1228,7 +1390,6 @@ async function conversation(text) {
 }
 
 function interrupt() {
-  paused = null;
   fx.pause();
   turnCtrl?.abort();
   speaker?.stop();
@@ -1297,7 +1458,7 @@ $("#typeForm").addEventListener("submit", (e) => {
 // ---------- Einstellungsdialog ----------
 const dlg = $("#settings");
 const f = {
-  provider: $("#provider"), key: $("#key"), model: $("#model"), base: $("#base"), tts: $("#tts"),
+  provider: $("#provider"), key: $("#key"), model: $("#model"), base: $("#base"), tts: $("#tts"), orKey: $("#orKey"), oaiKey: $("#oaiKey"), telemetry: $("#telemetry"),
   voice: $("#voice"), zvoice: $("#zvoice"), vprofile: $("#vprofile"), speed: $("#speed"), system: $("#system"),
   fallback: $("#fallback"), search: $("#search"),
   stt: $("#stt"), emotion: $("#emotion"), ack: $("#ack"), backchannel: $("#backchannel"), autoMemory: $("#autoMemory"),
@@ -1314,6 +1475,8 @@ function openSettings() {
   for (const k of ["provider", "key", "model", "base", "tts", "speed", "system"]) f[k].value = cfg[k];
   if (![...f.voice.options].some((o) => o.value === cfg.voice)) f.voice.add(new Option(cfg.voice, cfg.voice));
   f.voice.value = cfg.voice;
+  f.orKey.value = cfg.orKey || ""; f.oaiKey.value = cfg.oaiKey || "";
+  f.telemetry.checked = cfg.telemetry !== false;
   f.search.checked = !!cfg.search;
   f.stt.value = cfg.stt || "whisper-large-v3";
   f.emotion.checked = !!cfg.emotion; f.ack.checked = !!cfg.ack; f.backchannel.checked = !!cfg.backchannel;
@@ -1374,6 +1537,9 @@ $("#settingsForm").addEventListener("submit", (e) => {
     ...cfg,
     provider: f.provider.value,
     key: f.key.value.trim(),
+    orKey: f.orKey.value.trim(),
+    telemetry: f.telemetry.checked,
+    oaiKey: f.oaiKey.value.trim(),
     model: f.model.value.trim(),
     base: (f.provider.value === "custom" ? f.base.value : PRESETS[f.provider.value].base).trim(),
     tts: f.tts.value,
@@ -1412,6 +1578,69 @@ function sleep(ms, signal) {
 
 renderMeta();
 renderChat();
+
+// ---------- Leo Cloud: Stimmen aus dem Netz (eigener Bildschirm wie eine zweite App) ----------
+const cloudDlg = $("#cloudDlg");
+function keyFor(api) { return api === "openrouter" ? cfg.orKey : api === "openai" ? cfg.oaiKey : (cfg.provider === "groq" && cfg.key) || BUILTIN_KEY; }
+function renderCloud() {
+  const list = $("#cloudList");
+  list.replaceChildren();
+  const opt = (id, title, note, on, need, click) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "vopt" + (on ? " on" : ""); b.dataset.id = id;
+    const t = document.createElement("span"); t.className = "t";
+    const bb = document.createElement("b"); bb.textContent = title;
+    const sm = document.createElement("small"); sm.textContent = note;
+    t.append(bb, sm);
+    if (need) { const n = document.createElement("span"); n.className = "need"; n.textContent = need; t.append(n); }
+    const dot = document.createElement("span"); dot.className = "dot";
+    b.append(t, dot);
+    b.addEventListener("click", click);
+    return b;
+  };
+  const h = (txt) => Object.assign(document.createElement("h3"), { textContent: txt });
+  list.append(h("Auf dem Handy"));
+  list.append(opt("hd", `Leo HD · ${cfg.zvoice}`, "Läuft komplett auf dem iPhone, unbegrenzt, ~1 GB einmalig", cfg.tts === "zonos", "", () => chooseVoice("hd")));
+  let group = "";
+  for (const v of CLOUD_VOICES) {
+    if (v.group !== group) { group = v.group; list.append(h(group)); }
+    const need = keyFor(v.api) ? "" : `Tippen, um den ${API_NAMES[v.api]}-Schlüssel einzugeben`;
+    list.append(opt(v.id, v.label, v.note, cfg.tts === "cloud" && cfg.cloud === v.id, need, () => chooseVoice(v.id)));
+  }
+  $("#cloudInfo").textContent = "Gratis-Stimmen von OpenRouter: zusammen 50 Anfragen pro Tag (etwa 25 Antworten). Gehirn, Systemprompt und Gedächtnis bleiben gleich – es ist immer Leo.";
+}
+function askKey(api) {
+  const k = prompt(`${API_NAMES[api]}-Schlüssel eingeben (bleibt nur auf diesem Gerät):`);
+  if (!k?.trim()) return false;
+  if (api === "openrouter") cfg.orKey = k.trim(); else if (api === "openai") cfg.oaiKey = k.trim(); else cfg.key = k.trim();
+  store.set("voice.cfg", cfg);
+  return true;
+}
+function chooseVoice(id) {
+  interrupt();
+  if (id === "hd") {
+    cfg.tts = "zonos";
+    store.set("voice.cfg", cfg);
+    renderMeta(); renderCloud();
+    cloudDlg.close();
+    log("Stimme: Leo HD");
+    startZonos();
+    setStatus("Leo spricht wieder mit der HD-Stimme");
+    return;
+  }
+  const v = cloudVoice(id);
+  if (!keyFor(v.api) && !askKey(v.api)) return;
+  cfg.tts = "cloud"; cfg.cloud = v.id;
+  store.set("voice.cfg", cfg);
+  ld.el.hidden = true; // ohne HD-Stimme nichts mehr sperren
+  renderMeta(); renderCloud();
+  cloudDlg.close();
+  log(`Stimme: Cloud · ${v.label}`);
+  setStatus(`Leo spricht jetzt mit ${v.label}${v.lang === "en" ? " – auf Englisch" : ""}`);
+}
+$("#openCloud").addEventListener("click", () => { renderCloud(); cloudDlg.showModal(); });
+$("#closeCloud").addEventListener("click", () => cloudDlg.close());
+$("#ldCloud").addEventListener("click", () => { renderCloud(); cloudDlg.showModal(); });
 
 // ---------- Stimm-Labor: Klang-Varianten nebeneinander anhören ----------
 const LAB_TEXT = "Echt jetzt? Das hätte ich nicht gedacht! Aber pass auf, morgen wird es richtig warm, also nimm lieber was Leichtes mit.";

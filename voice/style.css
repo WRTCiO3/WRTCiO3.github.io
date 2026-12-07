@@ -152,6 +152,30 @@ body[data-state="listening"] .orb .o-glow { animation: halo 1.8s ease-in-out inf
 @keyframes ripple { 0% { transform: scale(.9); opacity: .8; } 100% { transform: scale(2.4); opacity: 0; } }
 @keyframes letter { from { opacity: 0; transform: translateY(14px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
 @keyframes splashOut { to { opacity: 0; visibility: hidden; transform: scale(1.04); } }
+/* Leo Cloud: eigener Bildschirm wie eine zweite App */
+.chip { font: 600 11px var(--font); letter-spacing: .02em; color: var(--dark); background: var(--glow); border-radius: 999px; padding: 3px 8px; margin-left: 2px; }
+.secondary { background: rgba(255,255,255,.07); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; font-weight: 600; }
+dialog.cloud { width: 100vw; max-width: 100vw; height: 100svh; max-height: 100svh; margin: 0; border-radius: 0; background: radial-gradient(120% 60% at 50% 0%, rgba(255,178,31,.16), transparent 60%), var(--bg); }
+.cloud-app { height: 100%; display: flex; flex-direction: column; gap: 12px; padding: calc(env(safe-area-inset-top) + 14px) max(18px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 18px) max(18px, env(safe-area-inset-left)); max-width: 560px; margin: 0 auto; }
+.cloud-head { display: flex; align-items: center; gap: 12px; }
+.cloud-head .mark { width: 40px; height: 40px; flex: none; filter: drop-shadow(0 0 14px rgba(255,178,31,.55)); }
+.cloud-head div { flex: 1; }
+.cloud-head h2 { margin: 0; font: 700 24px var(--display); letter-spacing: -.03em; }
+.cloud-head p { margin: 2px 0 0; color: var(--soft); font-size: 14px; line-height: 1.35; }
+.cloud-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
+.cloud-list h3 { margin: 12px 2px 2px; font: 600 12px var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--soft); }
+.vopt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 14px 16px; border-radius: var(--r-m); background: var(--panel); border: 1px solid var(--line); color: var(--ink); }
+.vopt:active { transform: scale(.985); }
+.vopt .t { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.vopt .t b { font-weight: 600; font-size: 16px; }
+.vopt .t small { color: var(--soft); font-size: 13px; }
+.vopt .dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(255,255,255,.25); flex: none; }
+.vopt.on { border-color: var(--sun); background: linear-gradient(rgba(255,210,31,.08), rgba(255,210,31,.03)), var(--panel); }
+.vopt.on .dot { border-color: var(--sun); background: var(--sun); box-shadow: 0 0 10px rgba(255,210,31,.7); }
+.vopt .need { font-size: 12px; color: var(--honey); }
+.keyrow { display: flex; gap: 8px; padding: 10px; border-radius: var(--r-m); background: var(--panel2); border: 1px solid var(--line); }
+.keyrow input { flex: 1; background: none; border: 0; color: var(--ink); font-size: 15px; outline: none; }
+
 /* Stimm-Labor */
 #labText { width: 100%; resize: vertical; }
 #labList { display: flex; flex-direction: column; gap: 6px; max-height: 50svh; overflow-y: auto; }
