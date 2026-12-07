@@ -1,0 +1,22 @@
+[package]
+name = "leo"
+version = "0.35.0"
+edition = "2021"
+description = "Leo – Sprach-Begleiter als Desktop-App"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[features]
+# Ohne das zeigt die Exe auf einen Dev-Server statt auf die eingebauten Dateien
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+strip = true
+lto = true
+opt-level = "s"
+codegen-units = 1

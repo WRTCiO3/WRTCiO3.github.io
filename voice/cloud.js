@@ -1,5 +1,5 @@
 // Cloud-Stimmen: derselbe Leo (gleiches Gehirn, gleicher Systemprompt), aber die Stimme kommt aus dem Netz.
-// Schlüssel liegen nur auf dem Gerät (Einstellungen bzw. einmaliger Einrichtungs-Link), nie im Code.
+// Schlüssel: eigener aus den Einstellungen zuerst, dazu die lokalen aus keys.local.js (nicht im Git).
 
 // Referenz-Aufnahmen der beiden HD-Stimmen (Zyphra, Apache 2.0) zum Nachbilden der Stimme.
 // Die Sprecher lesen darin einen englischen Satz – das ist die passende Abschrift.
@@ -10,7 +10,7 @@ const REFS = {
 };
 
 // OpenRouter holt die Aufnahme selbst ab: dafür muss sie öffentlich erreichbar sein (auch beim Testen lokal)
-const PUBLIC_BASE = /^(localhost|127\.|192\.168\.)/.test(location.hostname) ? "https://wrtcio3.github.io/voice/" : location.href;
+const PUBLIC_BASE = /^(localhost|127\.|192\.168\.|tauri\.)/.test(location.hostname) ? "https://wrtcio3.github.io/voice/" : location.href;
 
 // Leos feste Stimme: Fish Audio S3 Pro mit einer festen Stimme aus der Fish-Bibliothek (ohne feste Stimme
 // würfelt Fish pro Satz neu – dann springt es zwischen Frau und Mann).
@@ -41,6 +41,7 @@ const EN_TAG = { froh: "cheerful", begeistert: "excited", ruhig: "warm", mitfüh
 const DE_HOW = { froh: "fröhlich", begeistert: "begeistert und lebhaft", ruhig: "ruhig und entspannt", mitfühlend: "warm und mitfühlend", überrascht: "überrascht", nachdenklich: "nachdenklich, mit kleinen Denkpausen", verwirrt: "etwas verwirrt", flüsternd: "flüsternd" };
 
 const FISH_MOOD = { neutral: "[relaxed, conversational]", froh: "[happy]", begeistert: "[excited]", ruhig: "[calm]", mitfühlend: "[sympathetic]", überrascht: "[surprised]", nachdenklich: "[thoughtful]", verwirrt: "[confused]", flüsternd: "[whispering]" };
+const keyCool = new Map(); // Schlüssel → gesperrt bis (Zeitstempel)
 export async function cloudSpeak(v, text, { keys, mood, speed = 1, signal }) {
   let url, key, body;
   if (v.api === "openrouter") {
@@ -65,10 +66,20 @@ export async function cloudSpeak(v, text, { keys, mood, speed = 1, signal }) {
     body = { model: v.model, input: text, voice: v.voice, response_format: "mp3", speed: Math.max(0.8, Math.min(1.4, speed)),
       instructions: `Sprich natürliches, lockeres Deutsch wie ein guter Freund am Telefon, lebendig und mit natürlicher Satzmelodie${DE_HOW[mood] ? `, ${DE_HOW[mood]}` : ""}.` };
   }
-  if (!key) throw new Error(`Für diese Stimme fehlt der ${API_NAMES[v.api]}-Schlüssel (Einstellungen → Cloud-Stimmen).`);
-  const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
-  if (v.api === "openrouter") { headers["HTTP-Referer"] = location.origin; headers["X-Title"] = "Leo"; }
-  const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(body), signal });
+  // Mehrere Schlüssel: ist einer leer, am Limit oder ungültig, geht derselbe Satz sofort mit dem nächsten raus
+  const list = [].concat(key || []).filter(Boolean);
+  if (!list.length) throw new Error(`Für diese Stimme fehlt der ${API_NAMES[v.api]}-Schlüssel (Einstellungen → Cloud-Stimmen).`);
+  const now = Date.now();
+  const order = [...list.filter((k) => (keyCool.get(k) || 0) <= now), ...list.filter((k) => (keyCool.get(k) || 0) > now)];
+  let res;
+  for (const [i, k] of order.entries()) {
+    const headers = { Authorization: `Bearer ${k}`, "Content-Type": "application/json" };
+    if (v.api === "openrouter") { headers["HTTP-Referer"] = location.origin; headers["X-Title"] = "Leo"; }
+    res = await fetch(url, { method: "POST", headers, body: JSON.stringify(body), signal });
+    if (res.ok || ![401, 402, 403, 429].includes(res.status) || i === order.length - 1) break;
+    keyCool.set(k, Date.now() + (res.status === 429 ? 60e3 : 3600e3));
+    console.log(`${API_NAMES[v.api]}-Schlüssel ${list.indexOf(k) + 1}/${list.length}: Fehler ${res.status} – nächster`);
+  }
   if (!res.ok) {
     let msg = "", code = "";
     try { const j = await res.json(); msg = j.error?.message || ""; code = j.error?.code || ""; } catch {}

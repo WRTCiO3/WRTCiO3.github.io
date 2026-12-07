@@ -1,0 +1,18 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Leo",
+  "version": "0.35.0",
+  "identifier": "io.github.wrtcio3.leo",
+  "build": { "frontendDist": "../voice" },
+  "app": {
+    "windows": [{ "title": "Leo", "width": 480, "height": 860, "minWidth": 360, "minHeight": 560 }],
+    "security": {
+      "csp": null,
+      "headers": {
+        "Cross-Origin-Opener-Policy": "same-origin",
+        "Cross-Origin-Embedder-Policy": "require-corp"
+      }
+    }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.ico"] }
+}
